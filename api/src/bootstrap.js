@@ -178,7 +178,8 @@ export async function buildBootstrap(user, batchCode) {
     rows(`SELECT m.id, m.occurred_at, m.barn_id, m.qty, m.cause, m.kind, m.note, m.status, m.locked,
                  m.created_by, c.code AS cycle_code,
                  (SELECT file_url FROM attachment a WHERE a.entity_type='mortality' AND a.entity_id=m.id ORDER BY version DESC LIMIT 1) photo,
-                 (SELECT a.source FROM attachment a WHERE a.entity_type='mortality' AND a.entity_id=m.id ORDER BY version DESC LIMIT 1) photo_source
+                 (SELECT a.source FROM attachment a WHERE a.entity_type='mortality' AND a.entity_id=m.id ORDER BY version DESC LIMIT 1) photo_source,
+                 (SELECT a.taken_at FROM attachment a WHERE a.entity_type='mortality' AND a.entity_id=m.id ORDER BY version DESC LIMIT 1) photo_taken
             FROM mortality m JOIN cycle c ON c.id = m.cycle_id
            WHERE c.farm_id = $1 AND c.status = 'ACTIVE' AND m.deleted_at IS NULL AND m.status <> 'SUPERSEDED'
            ORDER BY m.occurred_at`, [farm.id]),
@@ -312,7 +313,7 @@ export async function buildBootstrap(user, batchCode) {
           : t.type === 'HARVEST' ? 'PANEN' : t.type,
       barn: bcode[t.barn_id], qty: t.qty, user: t.created_by, ref: t.ref_id, batch: t.cycle_code, locked: true })),
     farmMortality: farmMortRows.map(m => ({ id: m.id, date: m.occurred_at, barn: bcode[m.barn_id], qty: m.qty,
-      cause: m.cause, kind: m.kind || 'MATI', note: m.note, photo: m.photo, photoSource: m.photo_source,
+      cause: m.cause, kind: m.kind || 'MATI', note: m.note, photo: m.photo, photoSource: m.photo_source, photoTaken: m.photo_taken,
       user: m.created_by, status: m.status, locked: m.locked, batch: m.cycle_code })),
     targetMatiKandang: targetMatiRows.map(r => ({
       barn: r.barn_code, nama: r.barn_name, batch: r.cycle_code,
@@ -356,7 +357,7 @@ export async function buildBootstrap(user, batchCode) {
       profit: fin ? +cycleSummary.profit : null, dodCost: fin ? +cycleSummary.dod_cost : null,
     } : null,
     popTx: popTx.map(t => ({ id: t.id, date: t.occurred_at, type: t.type === 'DOD_IN' ? 'DOD_MASUK' : t.type === 'DEATH' ? 'KEMATIAN' : t.type === 'SALE' ? 'PENJUALAN' : t.type === 'TRANSFER_IN' ? 'TRANSFER_MASUK' : t.type === 'TRANSFER_OUT' ? 'TRANSFER_KELUAR' : t.type === 'HARVEST' ? 'PANEN' : t.type, barn: bcode[t.barn_id], qty: t.qty, user: t.created_by, ref: t.ref_id, locked: true })),
-    mortality: mortality.map(m => ({ id: m.id, date: m.occurred_at, barn: bcode[m.barn_id], qty: m.qty, cause: m.cause, kind: m.kind || 'MATI', note: m.note, photo: m.photo, photoSource: m.photo_source, user: m.created_by, status: m.status, locked: m.locked })),
+    mortality: mortality.map(m => ({ id: m.id, date: m.occurred_at, barn: bcode[m.barn_id], qty: m.qty, cause: m.cause, kind: m.kind || 'MATI', note: m.note, photo: m.photo, photoSource: m.photo_source, photoTaken: m.photo_taken, user: m.created_by, status: m.status, locked: m.locked })),
     feedRecords, feedPurchases, feedAdjust,
     feedOpname: opname.map(o => ({ id: o.id, date: o.occurred_at, physical: +o.physical_kg, theoretical: +o.theoretical_kg, user: o.created_by, note: o.note })),
     /* ragam = simpangan baku dibagi rata-rata, dalam persen. Makin kecil makin

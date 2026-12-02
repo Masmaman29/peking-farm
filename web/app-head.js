@@ -15,11 +15,20 @@ function akSuccess(){const s=state.akSuccess;return `<div class="success-screen"
 function photoField(id){const f=state.foto&&state.foto[id];
  return `<div class="f" data-foto="${id}"><label>Foto bukti ${MASTER.fotoWajib?'<span style="color:#F29390">*wajib</span>':''}</label>`+
  (f?`<div class="upload has" id="up-${id}" style="display:flex;align-items:center;gap:12px;text-align:left;cursor:default">
-   <img src="${f.url}" alt="Foto bukti yang baru diambil" style="width:60px;height:60px;object-fit:cover;border-radius:10px;flex:none">
-   <div style="flex:1;min-width:0"><b style="display:block;font-size:13.5px">Foto siap</b><small>${f.source==='kamera'?'Dari kamera · '+f.jam:'<span style="color:var(--warn)">Dari galeri · ditandai</span>'}</small></div>
+   <img src="${f.url}" alt="Foto bukti yang dilampirkan" style="width:60px;height:60px;object-fit:cover;border-radius:10px;flex:none">
+   <div style="flex:1;min-width:0"><b style="display:block;font-size:13.5px">Foto siap</b><small>${f.source==='kamera'?'Dari kamera · '+f.jam:'Dari galeri · waktunya diperiksa saat disimpan'}</small></div>
    <button type="button" class="btn ghost sm" data-act="kamera-buka" data-id="${id}">Ulangi</button></div>`
- :`<button type="button" class="upload" id="up-${id}" style="width:100%;color:inherit;font:inherit;display:block" data-act="kamera-buka" data-id="${id}">${ic('camera',22)}<div style="margin-top:6px;font-weight:700">AMBIL FOTO</div><small>Kamera langsung — foto lama tidak bisa dipakai</small></button>`)+
- `<input type="file" accept="image/*" capture="environment" id="file-${id}" name="photo" hidden data-act="photo"></div>`;}
+ :/* DUA JALAN, dua-duanya sah (2 Des 2026). Galeri dibuka karena anak kandang
+     mencatat di kertas saat kejadian lalu memindahkannya ke aplikasi sore
+     hari — kamera-saat-itu-juga memaksa foto kosong. Yang menjaga sekarang
+     bukan caranya, tapi WAKTU fotonya: diperiksa di server, foto kemarin
+     ditolak. */
+  `<div style="display:grid;gap:7px">
+    <button type="button" class="upload" id="up-${id}" style="width:100%;color:inherit;font:inherit;display:block" data-act="kamera-buka" data-id="${id}">${ic('camera',22)}<div style="margin-top:6px;font-weight:700">AMBIL FOTO SEKARANG</div><small>Kamera langsung</small></button>
+    <label class="btn ghost" for="file-${id}" style="display:block;text-align:center;cursor:pointer;font-size:13.5px">Pilih foto hari ini dari galeri</label>
+    <small style="color:var(--dim);line-height:1.45;display:block">Foto yang diambil hari ini boleh diambil dari galeri. Foto kemarin ditolak, dan foto yang pernah dipakai juga ditolak.</small>
+   </div>`)+
+ `<input type="file" accept="image/*" id="file-${id}" name="photo" hidden data-act="photo"></div>`;}
 
 /* Kamera dalam aplikasi: galeri tidak tersentuh, jadi foto lama tidak bisa dipakai. */
 function kameraHTML(){const k=state.kamera;const err=k.error;
@@ -32,7 +41,7 @@ function kameraHTML(){const k=state.kamera;const err=k.error;
     <b style="display:block;font-size:15px;margin-bottom:6px">Kamera tidak bisa dibuka</b>
     <p style="color:var(--muted);font-size:13px;line-height:1.5;margin-bottom:18px">${esc(err)}</p>
     <label class="btn primary lg" for="file-${k.id}" style="display:block;text-align:center">Pilih dari galeri</label>
-    <small style="display:block;margin-top:10px;color:var(--dim);line-height:1.45">Foto dari galeri ditandai di catatan dan Manager diberi notifikasi.</small>
+    <small style="display:block;margin-top:10px;color:var(--dim);line-height:1.45">Foto dari galeri boleh, asal diambil hari ini. Waktunya diperiksa saat disimpan.</small>
    </div></div>`
   :`<div style="flex:1;position:relative;overflow:hidden;background:#000">
     <video id="kam-video" playsinline autoplay muted style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover"></video></div>

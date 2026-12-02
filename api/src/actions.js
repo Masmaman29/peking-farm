@@ -4,6 +4,7 @@
  * UI tidak pernah dipercaya; hidden button bukan security.
  */
 import { z } from 'zod';
+import { waktuFoto, hariIniDiFarm } from './exif.js';
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -83,18 +84,51 @@ async function saveAttachment(c, file, entity_type, entity_id, kind, user) {
   const buf = await file.toBuffer();
   const sha = crypto.createHash('sha256').update(buf).digest('hex');
   await tolakFotoDaurUlang(c, sha);
+  const src = file.source === 'kamera' ? 'kamera' : 'galeri';
+
+  /* FOTO DARI GALERI: waktunya diperiksa (migrasi 028, diminta Abdur 2 Des 2026).
+     Anak kandang mencatat di kertas saat kejadian lalu memindahkannya ke
+     aplikasi sore hari, jadi kamera-saat-itu-juga memaksa foto kosong. Yang
+     menggantikan penjagaan itu: fotonya boleh lama disimpan di galeri, asal
+     diambil HARI INI.
+       hari ini            -> diterima
+       kemarin atau lama   -> ditolak, tanggalnya disebut
+       tidak ada waktunya  -> diterima tapi ditandai; foto lewat WhatsApp atau
+                              tangkapan layar memang waktunya terhapus, jadi
+                              tidak dilarang, hanya tidak disamakan. */
+  let diambil = null;
+  if (src !== 'kamera') {
+    diambil = waktuFoto(buf);
+    if (diambil) {
+      const kini = hariIniDiFarm();
+      if (diambil.tahun !== kini.tahun || diambil.bulan !== kini.bulan || diambil.tanggal !== kini.tanggal)
+        throw new ActionError(
+          `Foto ini diambil ${diambil.teks}, bukan hari ini. Pakai foto yang diambil hari ini — atau ambil foto baru sekarang.`);
+    }
+  }
+
   const ext = (path.extname(file.filename) || '.jpg').toLowerCase().slice(0, 6);
   const name = `${crypto.randomUUID()}${ext}`;
   const dir = process.env.UPLOAD_DIR || './data/uploads';
   await fs.mkdir(dir, { recursive: true });
   await fs.writeFile(path.join(dir, name), buf);
   const url = `/uploads/${name}`;
-  const src = file.source === 'kamera' ? 'kamera' : 'galeri';
-  await c.query(`INSERT INTO attachment(entity_type,entity_id,kind,file_url,sha256,mime,size_bytes,uploaded_by,source) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
-    [entity_type, entity_id, kind, url, sha, file.mimetype, buf.length, user.id, src]);
-  await audit(c, user.id, 'UPLOAD', 'attachment', `Upload ${kind} ${name} dari ${src} (sha256 ${sha.slice(0, 12)}…)`, entity_id);
-  if (src !== 'kamera') {
-    await notify(c, ['OWNER', 'MANAGER'], 'foto_galeri', `Bukti ${kind} diambil dari galeri`, `${user.name} mengunggah bukti bukan dari kamera langsung — perlu dicek.`, '/audit');
+  await c.query(`INSERT INTO attachment(entity_type,entity_id,kind,file_url,sha256,mime,size_bytes,uploaded_by,source,taken_at)
+                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+    [entity_type, entity_id, kind, url, sha, file.mimetype, buf.length, user.id, src,
+     diambil ? diambil.iso : null]);
+  const ket = src === 'kamera' ? 'kamera langsung'
+            : diambil ? `galeri, diambil ${diambil.teks} ${String(diambil.jam).padStart(2,'0')}:${String(diambil.menit).padStart(2,'0')}`
+            : 'galeri, waktu pengambilan tidak tercatat di berkasnya';
+  await audit(c, user.id, 'UPLOAD', 'attachment', `Upload ${kind} ${name} dari ${ket} (sha256 ${sha.slice(0, 12)}…)`, entity_id);
+
+  /* Pemberitahuan hanya untuk yang waktunya TIDAK bisa dipastikan. Sebelum ini
+     setiap foto galeri memberi tahu Manager; sekarang galeri jadi jalur biasa,
+     jadi pemberitahuan untuk semuanya hanya akan jadi bising dan diabaikan —
+     dan pemberitahuan yang diabaikan sama saja tidak ada. */
+  if (src !== 'kamera' && !diambil) {
+    await notify(c, ['OWNER', 'MANAGER'], 'foto_tanpa_waktu', `Bukti ${kind} tanpa waktu pengambilan`,
+      `${user.name} melampirkan foto dari galeri yang berkasnya tidak menyimpan waktu pengambilan. Biasanya karena lewat WhatsApp atau tangkapan layar.`, '/audit');
   }
   return url;
 }
