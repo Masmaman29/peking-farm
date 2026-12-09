@@ -99,6 +99,14 @@ const VERSI = (() => {
   try { return Math.round(fs.statSync(path.join(WEB, 'pages.js')).mtimeMs).toString(36); } catch {}
   return String(Date.now());
 })();
+/* Kapan versi ini dipasang. Ditampilkan di layar bersama VERSI supaya pemilik
+   bisa melihat sendiri apakah yang sedang dibukanya sudah versi terbaru —
+   tanpa ini, satu-satunya cara tahu adalah menebak, dan perubahan yang sudah
+   dipush terlihat seperti tidak dikerjakan sampai build-nya selesai. */
+const VERSI_WAKTU = (() => {
+  try { const v = JSON.parse(fs.readFileSync(path.join(WEB, 'versi.json'), 'utf8')).dipasang; if (v) return String(v); } catch {}
+  return null;
+})();
 let indexCache = null;
 function halamanIndex() {
   if (indexCache) return indexCache;
@@ -144,7 +152,7 @@ app.setErrorHandler((err, req, reply) => {
   return reply.code(err.statusCode || 500).send({ code: 'INTERNAL', message: err.statusCode ? err.message : 'Terjadi kesalahan pada server.' });
 });
 
-app.get('/api/v1/health', async () => ({ ok: true, db: !!(await one('SELECT 1 x')) }));
+app.get('/api/v1/health', async () => ({ ok: true, db: !!(await one('SELECT 1 x')), versi: VERSI, dipasang: VERSI_WAKTU }));
 
 // Batas per koneksi dipasang longgar: hanya untuk menahan mesin penebak yang
 // mencoba ribuan kali, bukan untuk membatasi orang di kandang.
@@ -176,7 +184,7 @@ app.post('/api/v1/auth/logout', async (req, reply) => {
 app.get('/api/v1/auth/me', async req => req.user);
 
 /* ---------- data ---------- */
-app.get('/api/v1/bootstrap', async req => buildBootstrap(req.user, req.query?.batch));
+app.get('/api/v1/bootstrap', async req => ({ ...(await buildBootstrap(req.user, req.query?.batch)), versi: VERSI, versiDipasang: VERSI_WAKTU }));
 // Notifikasi juga membawa nominal di dalam kalimat (body). Untuk peran
 // non-keuangan nominalnya disensor di server, bukan disembunyikan di layar.
 app.get('/api/v1/notifications', async req => {

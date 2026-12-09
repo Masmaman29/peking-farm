@@ -71,6 +71,17 @@ const lihatDi=(ke,teks='Lihat')=>canPage(ke)?`<button class="btn ghost sm" data-
    Fungsi ini hanya menambah keterangan; tidak ada satu pun hitungan yang diubah. */
 const lingkup=(jenis,judul,ket='',catatan='',kanan='')=>
  `<div class="lingkup"><span class="tag ${jenis==='farm'?'farm':'siklus'}">${jenis==='farm'?'SELURUH FARM':'SATU SIKLUS'}</span><h3>${judul}</h3>${ket?`<span class="ket">${ket}</span>`:''}${kanan?`<span style="margin-left:auto">${kanan}</span>`:''}</div>${catatan?`<p class="lingkup-note">${catatan}</p>`:''}`;
+/* PENANDA VERSI — dipasang 10 Des 2026.
+   Perubahan yang sudah dipush baru terlihat setelah VPS menarik kode dan
+   membangun ulang container: 4-7 menit, bukan 2. Selama itu layar masih
+   menampilkan versi lama, dan satu-satunya cara tahu adalah menebak — yang
+   membuat pekerjaan yang sudah selesai terlihat seperti tidak dikerjakan.
+   Baris kecil ini menghilangkan tebakan itu. */
+function penandaVersi(){
+ if(!DB||!DB.versi)return '';
+ const w=DB.versiDipasang?String(DB.versiDipasang).slice(0,16):null;
+ return `<div class="versi-tag" title="Versi kode yang sedang berjalan di server">
+   <span>versi</span><b class="num">${DB.versi}</b>${w?`<small>${w}</small>`:''}</div>`;}
 const emptyState=(t,d,act='')=>`<div class="empty">${ic('box',30)}<b>${t}</b><span>${d}</span>${act}</div>`;
 const seg=(opts,cur,act)=>`<div class="seg">${opts.map(([v,l])=>`<button class="${cur===v?'active':''}" data-act="${act}" data-v="${v}">${l}</button>`).join('')}</div>`;
 const rangeSeg=()=>seg([['7','7 hari'],['14','14 hari'],['30','30 hari'],['siklus','1 siklus']],state.range,'range');
@@ -160,6 +171,7 @@ function renderShell(content){
     <div class="brand"><img class="logo" src="/img/logo-mark.png" alt="" style="width:42px;height:auto;background:none"><div><b>AR-FARM</b><small>Modern Duck Farming</small></div></div>
     <nav class="nav">${NAV.map(navBtn).join('')}<div class="nav-sec">Integritas Data</div>${NAV2.map(navBtn).join('')}<div class="nav-sec">Publik</div><button data-act="site">${ic('globe')}<span>Website Penjualan</span></button></nav>
     <div class="ai-card"><b>${ic('ai',16)} Tanya Farm AI</b><p>Tanya apa saja tentang populasi, pakan, FCR, stok, atau keuangan siklus ini.</p><button class="btn primary sm" data-act="ai-open">Mulai Chat ${ic('arrow',14)}</button></div>
+    ${penandaVersi()}
   </aside>
   <div class="main">
     <!-- Pita kuning di atas layar dihapus atas permintaan Abdur 28 Nov 2026.
