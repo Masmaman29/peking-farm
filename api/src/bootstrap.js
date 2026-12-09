@@ -69,10 +69,12 @@ export async function buildBootstrap(user, batchCode) {
        dinonaktifkan. Keputusannya tetap dibuat ulang di server saat menghapus
        (INVENTORY_DELETE); ini hanya supaya tombolnya tidak menyesatkan. */
     rows(`SELECT i.id,i.name,i.unit,i.category cat,i.min_qty min,i.avg_weight_kg "avgW",
-            COALESCE(s.qty,0) qty,
+            COALESCE(s.qty,0) qty, h.harga_rata AS harga,
             (EXISTS (SELECT 1 FROM inventory_tx t WHERE t.inventory_id=i.id)
              OR EXISTS (SELECT 1 FROM product p WHERE p.inventory_id=i.id)) AS "adaTx"
-          FROM inventory i LEFT JOIN v_inventory_stock s ON s.inventory_id=i.id
+          FROM inventory i
+          LEFT JOIN v_inventory_stock s ON s.inventory_id=i.id
+          LEFT JOIN v_harga_bahan h ON h.inventory_id=i.id
           WHERE i.is_active ORDER BY i.category, i.name`),
     rows('SELECT * FROM inventory_tx ORDER BY occurred_at DESC LIMIT 300'),
     rows('SELECT * FROM customer ORDER BY created_at'),
@@ -436,7 +438,11 @@ export async function buildBootstrap(user, batchCode) {
     health: health.map(h => ({ id: h.id, date: h.occurred_at, barn: h.barn_id ? bcode[h.barn_id] : 'ALL', type: { VACCINE: 'Vaksinasi', VITAMIN: 'Vitamin', TREATMENT: 'Pengobatan', OBSERVATION: 'Observasi' }[h.type], item: h.item, dose: h.dose || '-', user: h.created_by, note: h.note || '' })),
     barnCond: barnCond.map(c => ({ id: c.id, date: c.occurred_at, barn: bcode[c.barn_id], temp: +c.temp_c, hum: +c.humidity_pct, litter: c.litter, water: c.water, behavior: c.behavior, user: c.created_by, note: c.note || '' })),
     expenses: expenses.map(e => ({ id: e.id, date: e.occurred_at, cat: { DOD: 'DOD', PAKAN: 'Pakan', VITAMIN: 'Vitamin', OBAT: 'Obat', LISTRIK: 'Listrik', GAS: 'Gas', SEKAM: 'Sekam', TENAGA_KERJA: 'Tenaga kerja', TRANSPORT: 'Transport', PERALATAN: 'Peralatan', MAINTENANCE: 'Maintenance', LAIN: 'Biaya lain' }[e.category], amount: +e.amount, vendor: e.vendor, ref: e.ref_no, user: e.created_by, status: e.status, locked: e.locked })),
-    inventory: inventory.map(i => ({ ...i, qty: +i.qty, min: +i.min, avgW: i.avgW ? +i.avgW : undefined })),
+    /* harga rata-rata tertimbang per bahan — hanya peran keuangan. Dipakai
+       layar Gudang untuk menunjukkan nilai stok. Nilai stok BUKAN bagian dari
+       HPP batch: barang baru membebani batch saat dipakai, bukan saat dibeli. */
+    inventory: inventory.map(i => ({ ...i, qty: +i.qty, min: +i.min, avgW: i.avgW ? +i.avgW : undefined,
+      harga: fin && i.harga != null ? +i.harga : null })),
     inventoryNonaktif: invMati.map(i => ({ ...i, qty: +i.qty, min: +i.min, avgW: i.avgW ? +i.avgW : undefined })),
     /* Resep: harga hanya untuk peran keuangan. Anak kandang tetap perlu tahu
        takarannya — itu pekerjaannya — tapi tidak perlu tahu rupiahnya. */

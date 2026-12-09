@@ -358,6 +358,25 @@ const calc = {
     const v=n.kg*h.harga;
     return Number.isFinite(v)&&v>0?v:0;},
   hargaPakanDipakai(){const h=calc.hargaPakanTerbaru();return h?h.harga:0;},
+  /* HPP PAKAN JADI per kg — permintaan Abdur 10 Des 2026.
+     Dua sumber, dan keduanya sah: pakan yang dibeli jadi punya harga di nota,
+     pakan yang dicampur sendiri punya harga dari bahan bakunya. Yang dipakai
+     adalah RATA-RATA TERTIMBANG keduanya menurut kilogram, bukan yang terbaru
+     — karena yang ada di gudang memang campuran dari dua-duanya.
+     null kalau belum ada satu pun yang berharga; jangan diterjemahkan jadi 0. */
+  hppPakan(){
+    let kg=0,rp=0;
+    (DB.feedPurchases||[]).filter(p=>p.status==='APPROVED'&&p.price>0&&p.qty>0)
+      .forEach(p=>{kg+=+p.qty;rp+=p.qty*p.price;});
+    (DB.mixes||[]).forEach(m=>{kg+=+m.qtyKg;rp+=+m.totalRp;});
+    return kg>0?{harga:rp/kg,kg,rp}:null;},
+  /* Nilai rupiah yang sedang mengendap di gudang. BUKAN bagian dari HPP batch:
+     bahan membebani batch saat dipakai, bukan saat dibeli. Dipisahkan supaya
+     tidak terbaca sebagai modal yang sudah masuk ke bebek. */
+  nilaiStokGudang(){
+    const it=(DB.inventory||[]).filter(i=>i.harga!=null&&i.qty>0);
+    if(!it.length)return null;
+    return {total:it.reduce((s,i)=>s+i.qty*i.harga,0),n:it.length};},
   projectedCostIsEstimate(){return calc.kurangDataProyeksi().length>0;},
   /* Perkiraan jumlah ekor saat panen.
      Tiga hal yang dulu salah dan sudah dibetulkan:

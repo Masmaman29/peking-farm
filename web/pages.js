@@ -1367,6 +1367,30 @@ function tombolStok(i){
 /* Item yang sudah dinonaktifkan. Disembunyikan sampai diminta supaya daftar
    stok sehari-hari tetap pendek, tapi tetap bisa dijangkau untuk diaktifkan
    kembali — tanpa ini, item yang terlanjur dinonaktifkan hilang selamanya. */
+/* NILAI GUDANG — permintaan Abdur 10 Des 2026: "supaya saya tau HPP per pakan,
+   di gudang gak bisa liat nominalnya."
+   Halaman Gudang sengaja dibuat tanpa rupiah dulu, tapi akibatnya HPP pakan
+   cuma bisa dilihat di halaman Pakan. Kartu ini menaruh dua angka yang
+   dicari pemilik di tempat barangnya berada.
+   Yang ditegaskan: nilai stok BUKAN modal yang sudah masuk ke bebek. Bahan
+   membebani batch saat DIPAKAI, bukan saat dibeli — tanpa catatan itu, angka
+   ini gampang dijumlahkan dengan modal berjalan dan jadi dobel. */
+function kartuNilaiGudang(){
+ if(!can('finance'))return '';
+ const h=calc.hppPakan(), g=calc.nilaiStokGudang();
+ if(!h&&!g)return '';
+ const stokPakan=calc.feedStockTheory();
+ const sel=(l,v,k)=>`<div><div style="font-size:12px;color:var(--muted);margin-bottom:4px">${l}</div><div class="num" style="font-size:24px;font-weight:800;color:var(--gold)">${v}</div><div style="font-size:11.5px;color:var(--dim);margin-top:3px">${k}</div></div>`;
+ return `<div class="card lingkup-blok" style="margin-top:0;margin-bottom:14px">
+  ${lingkup('farm','Nilai yang mengendap di gudang','',
+   'Angka ini BELUM membebani batch mana pun. Bahan dan pakan baru masuk ke HPP saat dipakai, bukan saat dibeli — jadi jangan dijumlahkan dengan Modal Berjalan.')}
+  <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:18px">
+   ${h?sel('HPP pakan jadi',rp(h.harga)+'<small style="font-size:12px;color:var(--muted)">/kg</small>',
+     `rata-rata tertimbang dari ${num(h.kg,0)} kg yang pernah masuk`):''}
+   ${h&&stokPakan>0?sel('Nilai pakan jadi di gudang',rp(stokPakan*h.harga),`${num(stokPakan,1)} kg siap diberikan`):''}
+   ${g?sel('Nilai bahan baku',rp(g.total),`${g.n} bahan ada notanya`):''}
+   ${h&&g&&stokPakan>0?sel('Total isi gudang',rp(stokPakan*h.harga+g.total),'pakan jadi + bahan baku'):''}
+  </div></div>`;}
 function kartuStokNonaktif(){
  const m=DB.inventoryNonaktif||[];
  if(!m.length)return '';
@@ -1388,7 +1412,7 @@ function pgStok(){const fd=calc.feedDiff();const tab=state.tab||'stok';
  `${calc.stokKritis()?`<div class="alert danger" style="margin-bottom:14px">${ic('alert',18)}<div><b>Stok pakan tersisa ${num(calc.feedDaysLeft(),0)} hari</b>Segera ajukan pembelian.</div></div>`:''}
  ${DB.inventory.filter(i=>i.qty<i.min).map(i=>`<div class="alert warn" style="margin-bottom:14px">${ic('alert',18)}<div><b>Stok ${i.name} di bawah minimum</b>${num(i.qty)} ${i.unit} tersisa, minimum ${num(i.min)} ${i.unit}.</div></div>`).join('')}
  <div class="tabs"><button class="${tab==='stok'?'active':''}" data-act="tab" data-v="stok">Stok</button><button class="${tab==='mov'?'active':''}" data-act="tab" data-v="mov">Stock Movement</button><button class="${tab==='opname'?'active':''}" data-act="tab" data-v="opname">Opname & Selisih</button></div>
- ${tab==='stok'?`<div class="grid g-3">${[{name:'Pakan jadi',unit:'kg',cat:'Pakan jadi',qty:calc.feedStockTheory(),min:Math.round(calc.feedAvg7()*MASTER.minStokPakanHari),feed:true},...DB.inventory].map(i=>`<div class="card"><div class="card-h"><div><span class="badge b-neutral">${i.cat.toUpperCase()}</span><h3 style="margin-top:6px">${i.name}</h3></div>${i.qty<i.min?badge('warn','DI BAWAH MIN'):badge('ok','AMAN')}</div><div class="val num" style="font-size:30px;font-weight:800">${num(i.qty)} <small style="font-size:13px;color:var(--muted)">${i.unit}</small></div><div class="bar ${i.qty<i.min?'w':''}" style="margin:10px 0 6px"><i style="width:${Math.min(100,i.qty/(i.min*2.5)*100)}%"></i></div><small style="color:var(--muted)">Minimum ${num(i.min)} ${i.unit}${i.feed?` · cukup ${num(calc.feedDaysLeft(),0)} hari`:''}${fd&&i.feed?` · opname ${num(fd.op.physical)} kg (selisih ${num(fd.diff)} kg)`:''}</small>${i.feed?`<small style="display:block;color:var(--dim);font-size:11.5px;margin-top:5px">Siap diberikan ke bebek. Dihitung dari nota pembelian pakan dikurangi pemakaian — bukan item gudang, jadi tidak bisa dihapus.</small>`:''}${tombolStok(i)}</div>`).join('')}</div>${kartuStokNonaktif()}`:
+ ${tab==='stok'?`${kartuNilaiGudang()}<div class="grid g-3">${[{name:'Pakan jadi',unit:'kg',cat:'Pakan jadi',qty:calc.feedStockTheory(),min:Math.round(calc.feedAvg7()*MASTER.minStokPakanHari),feed:true,harga:calc.hppPakan()?calc.hppPakan().harga:null},...DB.inventory].map(i=>`<div class="card"><div class="card-h"><div><span class="badge b-neutral">${i.cat.toUpperCase()}</span><h3 style="margin-top:6px">${i.name}</h3></div>${i.qty<i.min?badge('warn','DI BAWAH MIN'):badge('ok','AMAN')}</div><div class="val num" style="font-size:30px;font-weight:800">${num(i.qty)} <small style="font-size:13px;color:var(--muted)">${i.unit}</small></div><div class="bar ${i.qty<i.min?'w':''}" style="margin:10px 0 6px"><i style="width:${Math.min(100,i.qty/(i.min*2.5)*100)}%"></i></div>${can('finance')&&i.harga!=null?`<div class="stok-rp"><span>${rp(i.harga)}<small>/${i.unit}</small></span><b class="num">${rp(i.qty*i.harga)}</b></div>`:''}<small style="color:var(--muted)">Minimum ${num(i.min)} ${i.unit}${i.feed?` · cukup ${num(calc.feedDaysLeft(),0)} hari`:''}${fd&&i.feed?` · opname ${num(fd.op.physical)} kg (selisih ${num(fd.diff)} kg)`:''}</small>${i.feed?`<small style="display:block;color:var(--dim);font-size:11.5px;margin-top:5px">Siap diberikan ke bebek. Dihitung dari nota pembelian pakan dikurangi pemakaian — bukan item gudang, jadi tidak bisa dihapus.</small>`:''}${tombolStok(i)}</div>`).join('')}</div>${kartuStokNonaktif()}`:
  tab==='mov'?`<div class="card"><div class="tbl-wrap"><table><thead><tr><th>Waktu</th><th>Item</th><th>Jenis</th><th class="r">Qty</th><th>Referensi</th><th>User</th></tr></thead><tbody>${[...DB.invTx.map(t=>({date:t.date,item:DB.inventory.find(i=>i.id===t.item).name,type:t.type,qty:t.qty,ref:t.ref,user:t.user,unit:DB.inventory.find(i=>i.id===t.item).unit})),...DB.feedPurchases.filter(p=>p.status==='APPROVED').map(p=>({date:p.date,item:'Pakan',type:'IN',qty:p.qty,ref:p.ref,user:p.user,unit:'kg'})),...DB.feedRecords.slice(-6).map(r=>({date:r.date,item:'Pakan',type:'OUT',qty:calc.feedVal(r),ref:'Pemakaian '+barnName(r.barn),user:r.user,unit:'kg'}))].sort((a,b)=>b.date-a.date).map(t=>`<tr><td class="num">${fmtDT(t.date)}</td><td>${t.item}</td><td>${badge(t.type==='IN'?'ok':'danger',t.type==='IN'?'MASUK':'KELUAR')}</td><td class="r num" style="color:${t.type==='IN'?'var(--soft)':'#F29390'}">${t.type==='IN'?'+':'−'}${num(t.qty)} ${t.unit}</td><td>${t.ref}</td><td>${userName(t.user)}</td></tr>`).join('')}</tbody></table></div></div>`:
  `<div class="card"><div class="card-h"><h3>Hasil Opname</h3><span class="sub">Selisih ≥ 10 kg otomatis ditandai Perlu Verifikasi</span></div><div class="tbl-wrap"><table><thead><tr><th>Tanggal</th><th>Item</th><th class="r">Teoritis</th><th class="r">Fisik</th><th class="r">Selisih</th><th>User</th><th>Status</th><th></th></tr></thead><tbody>${DB.feedOpname.map(o=>{const t=calc.feedStockAtDate(o.date);const dif=t-o.physical;return `<tr><td class="num">${fmtDT(o.date)}</td><td>Pakan</td><td class="r num">${num(t)} kg</td><td class="r num">${num(o.physical)} kg</td><td class="r num"><b style="color:${Math.abs(dif)>=10?'#F2C46B':'var(--soft)'}">${num(dif)} kg</b></td><td>${userName(o.user)}</td><td>${Math.abs(dif)>=10?stBadge('OPEN'):stBadge('VERIFIED')}</td><td>${Math.abs(dif)>=10&&can('approve')?`<button class="btn sm" data-act="modal" data-m="adjust">Ajukan penyesuaian</button>`:''}</td></tr>`;}).join('')}</tbody></table></div></div>`}`;}
 
