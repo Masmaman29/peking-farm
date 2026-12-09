@@ -29,7 +29,7 @@ export async function buildBootstrap(user, batchCode) {
      satu per satu. Di sinyal dan jaringan lambat ini yang paling terasa. */
   const [cfg, bawaanRows, farm, batches, hargaPakanRata, hargaJenis, barnPopRows, barnGerakRows, opname,
     inventory, invTx, customers, orders, corrections, anomalies, harian, mortUmur,
-    mortSebab, stokFarm, stokJenis, pakaiFarm, auditRows, punya] = await Promise.all([
+    mortSebab, stokFarm, stokJenis, pakaiFarm, auditRows, punya, modalRows] = await Promise.all([
     config(),
     rows('SELECT key FROM master_config WHERE updated_by IS NULL'),
     one('SELECT * FROM farm ORDER BY created_at LIMIT 1'),
@@ -116,6 +116,30 @@ export async function buildBootstrap(user, batchCode) {
       ? rows('SELECT id,actor_id,action,entity_type,entity_id,detail,occurred_at FROM audit_log WHERE actor_id=$1 ORDER BY id DESC LIMIT 100', [user.id])
       : rows('SELECT id,actor_id,action,entity_type,entity_id,detail,occurred_at,hash FROM audit_log ORDER BY id DESC LIMIT 500'),
     ak && user.barn_id ? one('SELECT cycle_id FROM v_batch_aktif WHERE barn_id=$1 ORDER BY dod_date LIMIT 1', [user.barn_id]) : Promise.resolve(null),
+    /* MODAL BERJALAN SELURUH FARM — permintaan Abdur 9 Des 2026.
+       Satu baris per batch yang sedang berjalan, bukan hanya batch yang sedang
+       dibuka di layar. Rumus tiap bagiannya SAMA PERSIS dengan uangRow di bawah
+       (v_cycle_pakan, v_cycle_overhead, expense APPROVED), supaya total farm dan
+       angka per batch tidak pernah berbeda untuk hal yang sama.
+       Hanya peran keuangan: untuk peran lain daftarnya kosong, bukan nol —
+       nol terlihat sah padahal artinya "tidak boleh dilihat". */
+    fin ? rows(`
+    SELECT c.id AS cycle_id, c.code, c.dod_qty,
+           (c.dod_qty * c.dod_price) AS dod,
+           COALESCE((SELECT biaya FROM v_cycle_pakan vp WHERE vp.cycle_id=c.id),0) AS pakan,
+           COALESCE((SELECT SUM(e.amount) FROM expense e
+                      WHERE e.cycle_id=c.id AND e.status='APPROVED' AND e.deleted_at IS NULL),0) AS lain,
+           COALESCE((SELECT overhead FROM v_cycle_overhead vo WHERE vo.cycle_id=c.id),0) AS overhead,
+           COALESCE((SELECT SUM(v.population) FROM v_population v WHERE v.cycle_id=c.id),0)::int AS hidup,
+           (SELECT string_agg(DISTINCT b.name, ' + ') FROM v_population v JOIN barn b ON b.id=v.barn_id
+             WHERE v.cycle_id=c.id AND v.population > 0) AS kandang,
+           (SELECT (array_agg(b.code ORDER BY v.population DESC))[1] FROM v_population v JOIN barn b ON b.id=v.barn_id
+             WHERE v.cycle_id=c.id AND v.population > 0) AS barn_code,
+           ((CURRENT_DATE - c.dod_date) + 1) AS umur
+      FROM cycle c
+     WHERE c.status = 'ACTIVE'
+       AND EXISTS (SELECT 1 FROM v_population v WHERE v.cycle_id=c.id AND v.population > 0)
+     ORDER BY c.dod_date`) : Promise.resolve([]),
   ]);
   const bawaan = bawaanRows.map(r => bawaanKey[r.key]).filter(Boolean);
   const barnPop = Object.fromEntries(barnPopRows.map(r => [r.barn_code, r.n]));
@@ -431,5 +455,16 @@ export async function buildBootstrap(user, batchCode) {
     pakanKg: uangRow ? +uangRow.pakan_kg : 0,
     stokPakanJenis: stokJenis.map(x => ({ jenis: x.jenis, beli: +x.beli, pakai: +x.pakai, stok: +x.stok })),
     pakaiFarmRata: pakaiFarm.hari ? +pakaiFarm.kg / pakaiFarm.hari : 0,
+    /* Modal berjalan tiap batch yang sedang jalan di seluruh farm. Layar
+       menjumlahkannya sendiri untuk total; angka per batch tidak dihitung ulang
+       di layar supaya tidak ada dua versi untuk hal yang sama. */
+    modalBatch: (modalRows || []).map(m => {
+      const dod = Math.round(+m.dod), pakan = Math.round(+m.pakan);
+      const lain = Math.round(+m.lain), overhead = Math.round(+m.overhead);
+      return { cycleId: m.cycle_id, code: m.code, dodQty: m.dod_qty,
+        kandang: m.kandang || '—', barnCode: m.barn_code || null,
+        umur: m.umur == null ? null : +m.umur, hidup: +m.hidup,
+        dod, pakan, lain, overhead, total: dod + pakan + lain + overhead };
+    }),
   };
 }

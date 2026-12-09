@@ -251,6 +251,27 @@ const calc = {
     if(s&&s.cost!=null&&Number.isFinite(+s.cost))return +s.cost;
     const u=DB.uang; if(u)return (+u.dod||0)+(+u.pakan||0)+(+u.lain||0)+(+u.overhead||0);
     return Object.values(calc.costByCat()).reduce((a,b)=>a+b,0);},
+  /* MODAL BERJALAN SELURUH FARM — permintaan Abdur 9 Des 2026.
+     Menjumlahkan modal SEMUA batch yang sedang berjalan, bukan hanya batch yang
+     sedang dibuka di layar. Angka per batch datang jadi dari server (DB.modalBatch),
+     tidak dihitung ulang di sini — supaya total farm dan angka di kartu siklus
+     tidak pernah berbeda untuk hal yang sama.
+     null kalau server tidak mengirimnya sama sekali: untuk peran non-keuangan
+     daftarnya memang kosong, dan Rp 0 akan terlihat sah padahal artinya
+     "tidak boleh dilihat". Batch yang sudah ditutup tidak masuk — uangnya sudah
+     kembali lewat panen, jadi bukan modal yang sedang berjalan. */
+  modalFarm(){
+    const b=DB.modalBatch;
+    if(!Array.isArray(b)||!b.length)return null;
+    const j=k=>b.reduce((s,x)=>s+(+x[k]||0),0);
+    const hidup=j('hidup');
+    return {batches:b,total:j('total'),dod:j('dod'),pakan:j('pakan'),
+      lain:j('lain'),overhead:j('overhead'),hidup,
+      perEkor:hidup>0?j('total')/hidup:null};},
+  /* Modal per ekor hidup satu batch. Dipisah supaya pembagi nolnya ditangani di
+     satu tempat: batch yang baru dibuat bisa punya biaya DOD tapi populasi belum
+     tercatat, dan Rp 0/ekor di situ menyesatkan. */
+  modalPerEkor(b){return b&&b.hidup>0?b.total/b.hidup:null;},
   /* Pembelian pakan tingkat FARM — bukan biaya batch mana pun. Dipisahkan supaya
      tidak lagi tercampur ke modal batch. */
   pembelianPakanFarm(){return (DB.feedPurchases||[]).filter(p=>p.status==='APPROVED')

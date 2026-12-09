@@ -160,6 +160,15 @@ document.addEventListener('click',e=>{
      terakhir dipakai — anak kandang tidak perlu memilih ulang tiap hari. */
   case 'mode-timbang':state.timbangPerEkor=(d.v==='ekor');renderLayer();break;
   case 'pilih-batch':state.cycPop=false;gantiBatch(d.v);break;
+  /* Satu klik = ganti batch SEKALIGUS pindah halaman. Dipakai kartu modal
+     berjalan seluruh farm: tiap baris adalah batch lain, jadi membuka halaman
+     tanpa mengganti batchnya akan menampilkan angka batch yang salah.
+     state.page diisi dulu supaya setelah data batch baru selesai dimuat,
+     render() sudah mendarat di halaman yang benar — bukan kembali ke Dashboard. */
+  case 'go-batch':{const ke=d.page||'siklus';
+    if(d.v&&d.v!==state.batch){state.page=ke;state.tab=null;state.sideOpen=false;gantiBatch(d.v);}
+    else go(ke);
+    break;}
   case 'range':state.range=d.v;render();break;
   case 'barn':state.barn=d.v;render();break;
   /* Lingkup halaman Populasi & Mortalitas: 'siklus' (bawaan) atau 'farm'.

@@ -444,6 +444,44 @@ function kartuRingkasanFarm(){
    ${sel('Siklus berjalan',siklus.length,'siklus',siklus.length<=4?siklus.join(', '):`${siklus.slice(0,4).join(', ')} dan ${siklus.length-4} lainnya`)}
    ${sel('Stok pakan gudang',num(stok,1),'kg',ketStok)}
   </div></div>`;}
+/* MODAL BERJALAN SELURUH FARM — permintaan Abdur 9 Des 2026.
+   Kartu KPI "Modal Berjalan" di atas hanya siklus yang sedang dibuka. Kartu ini
+   menjumlahkan SEMUA batch yang sedang jalan, dengan rinciannya per batch, supaya
+   pemilik tahu berapa uang yang sedang tertanam di kandang secara keseluruhan.
+   Tiap baris bisa diklik ke halaman yang memiliki angkanya. */
+function kartuModalFarm(){
+ if(!can('finance'))return '';
+ const m=calc.modalFarm();
+ if(!m)return '';
+ const pecah=[['DOD',m.dod,'keuangan'],['Pakan',m.pakan,'pakan'],
+   ['Biaya lain',m.lain,'keuangan'],['Overhead farm',m.overhead,'keuangan']]
+   .filter(([,v])=>v>0);
+ /* Batch diurutkan dari modal terbesar: yang paling banyak menyerap uang itu
+    yang paling perlu dilihat duluan. */
+ const urut=m.batches.slice().sort((a,b)=>b.total-a.total);
+ const klik=(ke,isi,label)=>canPage(ke)
+   ? `<button type="button" class="modal-klik" data-act="go" data-page="${ke}" aria-label="${label}">${isi}</button>`
+   : `<div class="modal-klik mati">${isi}</div>`;
+ const baris=b=>{
+   const pe=calc.modalPerEkor(b);
+   const isi=`<div class="mf-kiri"><b>${b.kandang}</b><span>${b.code} · ${b.hidup?num(b.hidup)+' ekor':'belum ada ekor'}${b.umur!=null?` · hari ke-${b.umur}`:''}</span></div>
+     <div class="mf-kanan"><b class="num">${rp(b.total)}</b><span class="num">${pe==null?'—':rp(pe)+'/ekor'}</span></div>`;
+   return canPage('siklus')
+     ? `<button type="button" class="mf-baris" data-act="go-batch" data-v="${b.code}" data-page="siklus" aria-label="Batch ${b.code} di ${b.kandang} — buka Siklus Ternak">${isi}${ic('arrow',13)}</button>`
+     : `<div class="mf-baris mati">${isi}</div>`;};
+ return `<div class="card lingkup-blok" style="margin-top:14px">
+  ${lingkup('farm','Modal berjalan seluruh farm',`${m.batches.length} batch berjalan · ${num(m.hidup)} ekor`,
+    'Jumlah uang yang sedang tertanam di semua batch yang belum panen. Batch yang sudah ditutup tidak dihitung — modalnya sudah kembali lewat penjualan.')}
+  <div class="mf-total">
+   ${klik('keuangan',`<div class="mf-lbl">Total modal berjalan</div><div class="mf-nilai num">${rp(m.total)}</div>
+     <div class="mf-sub">${m.perEkor==null?'populasi belum tercatat':`${rp(m.perEkor)} per ekor hidup`}</div>`,
+     'Total modal berjalan — buka Keuangan')}
+  </div>
+  ${pecah.length?`<div class="mf-pecah">${pecah.map(([l,v,ke])=>klik(ke,
+    `<span class="mf-pl">${l}</span><b class="num">${rp(v)}</b><span class="mf-pp num">${pct(v/m.total*100)}</span>`,
+    `${l} — buka halaman`)).join('')}</div>`:''}
+  <div class="mf-daftar">${urut.map(baris).join('')}</div>
+ </div>`;}
 /* Kepala bagian untuk kartu KPI: menegaskan bahwa angka di bawahnya HANYA siklus
    yang sedang dibuka, bukan seluruh farm. */
 function kepalaSiklus(){
@@ -702,7 +740,7 @@ function pgDashboard(){
   const role=state.user.role;
   if(role==='MANAGER')return pgDashboardManager();
   if(role==='ADMIN')return pgDashboardAdmin();
-  return `${heroCard()}${catatCepat()}<div style="height:14px"></div>${kartuPakanHarian()}${kepalaSiklus()}${KPIROW()}${kartuRingkasanFarm()}
+  return `${heroCard()}${catatCepat()}<div style="height:14px"></div>${kartuPakanHarian()}${kartuModalFarm()}${kepalaSiklus()}${KPIROW()}${kartuRingkasanFarm()}
   <div class="grid g-3" style="margin-top:14px">${attentionCard()}${healthCard()}
    <div class="card"><div class="card-h"><h3>Aliran Populasi</h3><span class="sub">Prinsip balance</span></div>${popFlow()}<div class="chart-box sm" style="margin-top:10px"><canvas id="ch-pop"></canvas></div></div></div>
   <div class="grid g-2" style="margin-top:14px">${chartCard('Pertumbuhan Bobot','ch-weight','','','Aktual vs kurva target · kg','pertumbuhan')}${chartCard('Konsumsi Pakan','ch-feed',rangeSeg(),'','kg per hari')}</div>
@@ -723,6 +761,7 @@ function pgDashboardAdmin(){const newO=DB.orders.filter(o=>o.status==='NEW');ret
  ${kpi('Item di Bawah Minimum',DB.inventory.filter(i=>i.qty<i.min).length,'item','Perlu pembelian','warn','box')}
  ${kpi('Pengeluaran Siklus',rp(calc.modal()),'','Disetujui','','money','gold')}
  ${kpi('Menunggu Approval Owner',calc.pendingApprovals().length,'transaksi','Pembelian & penjualan','','check')}</div>
+ ${kartuModalFarm()}
  <div class="grid g-2" style="margin-top:14px"><div class="card"><div class="card-h"><h3>Order Terbaru</h3><button class="btn primary sm" data-act="modal" data-m="order">${ic('plus',14)} Buat Order</button></div>${ordersTable(DB.orders.slice().sort((a,b)=>b.date-a.date).slice(0,5))}</div>${inventoryCard()}</div>
  <div class="grid g-2" style="margin-top:14px">${chartCard('Biaya per Kategori','ch-cost','','','','keuangan')}${recentActivity(5)}</div>
  `;}
