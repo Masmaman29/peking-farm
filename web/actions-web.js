@@ -213,6 +213,7 @@ document.addEventListener('click',e=>{
   case 'inv-toggle':act('INVENTORY_TOGGLE',{id:d.id}).then(r=>{if(r){toast(r.aktif?'Item stok diaktifkan kembali.':'Item stok dinonaktifkan.');render();}});break;
   case 'inv-hapus':act('INVENTORY_DELETE',{id:d.id}).then(r=>{if(r){closeModal();toast('Item stok dihapus.');render();}});break;
   case 'stok-nonaktif':state.stokNonaktif=!state.stokNonaktif;render();break;
+
   case 'export':{if(d.fmt==='CETAK'){cetakLaporan(d.what);}else{unduhCSV(d.what);}break;}
   case 'toast':toast(d.msg,d.k||'ok');if(d.close)closeModal();break;
   case 'ak-barn':state.filters.akBarn=d.v;render();break;
@@ -251,6 +252,13 @@ document.addEventListener('change',e=>{const el=e.target.closest('[data-act]');i
  if(a==='harvest-cust'){const box=document.getElementById('pn-new');if(box)box.hidden=el.value!=='NEW';}
 });
 document.addEventListener('input',e=>{const el=e.target;const a=el.dataset.act;
+ /* Angka kg pada form Campur Pakan diketik -> tabel kebutuhan dan harganya
+    dihitung ulang. renderLayer() saja, supaya halaman di belakang modal tidak
+    ikut dibangun ulang; fokus dan posisi kursor dikembalikan karena isi modal
+    diganti seluruhnya. */
+ if(a==='campur-kg'){state.campurKg=el.value;const pos=el.selectionStart;renderLayer();
+  const i=document.getElementById('campur-kg');
+  if(i){i.focus();try{i.setSelectionRange(pos,pos);}catch(_){}}}
  if(a==='audit-q'){state.filters.q=el.value;const c=document.getElementById('content');const y=c.scrollTop;render();document.getElementById('content').scrollTop=y;const i=document.querySelector('[data-act=audit-q]');i.focus();i.setSelectionRange(i.value.length,i.value.length);}
  /* Simulasi harga panen: hanya mengubah angka di layar. Tidak disimpan, tidak
     dikirim ke server. Posisi gulir dan fokus dijaga seperti pencarian audit. */
@@ -443,7 +451,19 @@ document.addEventListener('submit',async e=>{e.preventDefault();const f=e.target
   case 'submit-password':{if(v.password!==v.confirm){toast('Password baru dan ulangannya tidak sama.','err');return;}const r=await act('USER_PASSWORD',{id:f.dataset.id,current:v.current||undefined,password:v.password});if(r){closeModal();toast(r.self?'Password Anda diganti. Perangkat lain diminta login ulang.':'Password pengguna diatur ulang.');render();}break;}
   case 'submit-verify':{const r=await act('ANOMALY_VERIFY',{id:f.dataset.id,note:v.note});if(r){closeModal();toast('Anomali ditandai terverifikasi.');render();}break;}
   case 'submit-reject':reject(f.dataset.kind,f.dataset.id,v.reason);break;
-  case 'submit-invin':{if(!needPhoto(f))return;const r=await act('INVENTORY_IN',{item:v.item,qty:+v.qty,ref:v.ref},file);if(r){closeModal();toast('Barang masuk dicatat.');render();}break;}
+  case 'submit-invin':{if(!needPhoto(f))return;const r=await act('INVENTORY_IN',{item:v.item,qty:+v.qty,ref:v.ref,price:v.price?+v.price:undefined},file);if(r){closeModal();toast('Barang masuk dicatat.');render();}break;}
+  /* Resep: bahan dengan bagian 0 memang tidak ikut — itu cara menghapus bahan
+     dari resep tanpa tombol hapus tersendiri. */
+  case 'submit-resep':{
+    const items=(DB.inventory||[]).filter(i=>/bahan baku/i.test(i.cat))
+      .map(i=>({inventoryId:i.id,bagian:+v['bg_'+i.id]||0,dicampurAwal:v['ak_'+i.id]==='1'}))
+      .filter(x=>x.bagian>0);
+    if(items.length<2){toast('Isi minimal dua bahan dengan bagian lebih dari 0.','warn');return;}
+    const r=await act('RECIPE_SAVE',{name:v.name,items});
+    if(r){closeModal();toast('Resep campuran disimpan.');await loadDB();render();}break;}
+  case 'submit-campur':{
+    const r=await act('FEED_MIX',{qtyKg:+v.qtyKg,note:v.note||undefined},file);
+    if(r){closeModal();toast(`Pakan ${v.qtyKg} kg dicampur \u00b7 ${rp(r.hargaKg)}/kg.`);await loadDB();render();}break;}
   case 'save-master':{const p={};Object.keys(v).forEach(k=>{if(String(v[k]).trim()!=='')p[k]=+v[k];});if(!Object.keys(p).length){toast('Tidak ada angka yang diisi.','warn');return;}const r=await act('CONFIG_SAVE',p);if(r){toast(r.changed?'Master data disimpan. Semua angka turunan dihitung ulang.':'Tidak ada perubahan.',r.changed?'ok':'warn');render();}break;}
   case 'submit-siteorder':{state.busy=true;try{const r=await api('/public/orders',{method:'POST',body:JSON.stringify({name:v.name,phone:v.phone,product:v.product,qty:+v.qty,pickup:v.pickup,address:v.address,note:v.note})});openModal('sitedone',{order:{id:r.result.code,customerName:v.name,productName:r.result.productName,qty:r.result.qty,pickup:r.result.pickup}});}catch(err){toast(err.message,'err');}finally{state.busy=false;}break;}
  }

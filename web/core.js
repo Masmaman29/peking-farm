@@ -66,6 +66,10 @@ function hydrate(b){
   ['users','popTx','mortality','farmPopTx','farmMortality','feedRecords','feedPurchases','feedAdjust','feedOpname','weights','health','barnCond','expenses','invTx','orders','corrections','audit','prevCycles'].forEach(k=>(b[k]||[]).forEach(d));
   if(b.cycle){d(b.cycle);b.cycle.dodDate.setHours(0,0,0,0);}
   (b.batches||[]).forEach(x=>{x.dodDate=toDate(x.dodDate);x.panen=toDate(x.panen);});
+  /* Riwayat pencampuran pakai field 'waktu', bukan 'date', jadi tidak kena
+     daftar di atas dan harus diubah sendiri — kalau dibiarkan teks, urutan dan
+     tampilan tanggalnya salah tanpa pesan galat apa pun. */
+  (b.mixes||[]).forEach(x=>{x.waktu=toDate(x.waktu);});
   b.products.forEach(p=>p.priceKg=p.price);
   return b;
 }
@@ -837,4 +841,4 @@ const barnName = b=>b==='ALL'?'Semua kandang':(DB.barns.find(x=>x.id===b)||{name
 const logAudit=()=>{}; // audit ditulis server
 
 /* ---------------- APP STATE ---------------- */
-const state={user:null,batch:null,lastPhone:null,page:'dashboard',busy:false,tab:null,range:'siklus',barn:'ALL',view:'login',sideOpen:false,notif:false,cycPop:false,timbangPerEkor:true,stokNonaktif:false,loading:false,akSuccess:null,aiOpen:false,aiMsgs:[],filters:{},foto:{},kamera:null,gagal:null};
+const state={user:null,batch:null,lastPhone:null,page:'dashboard',busy:false,tab:null,range:'siklus',barn:'ALL',view:'login',sideOpen:false,notif:false,cycPop:false,timbangPerEkor:true,stokNonaktif:false,campurKg:200,loading:false,akSuccess:null,aiOpen:false,aiMsgs:[],filters:{},foto:{},kamera:null,gagal:null};

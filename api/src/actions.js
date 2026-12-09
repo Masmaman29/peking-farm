@@ -151,10 +151,43 @@ export const ACTIONS = {
     const feed = (await c.query(`SELECT id FROM feed WHERE type=$1 LIMIT 1`, [v.feedType || 'GROWER'])).rows[0] || (await c.query('SELECT id FROM feed LIMIT 1')).rows[0];
     // Sesi tidak dipilih: ditentukan dari jam input (sebelum 12.00 WIB = pagi).
     const sesi = v.sesi || (+new Date().toLocaleString('en-GB', { timeZone: 'Asia/Jakarta', hour: '2-digit', hour12: false }) < 12 ? 'PAGI' : 'SORE');
-    const r = await c.query(`INSERT INTO feed_transaction(cycle_id,barn_id,feed_id,type,qty_kg,occurred_at,created_by,sesi) VALUES ($1,$2,$3,'USAGE',$4,now(),$5,$6) RETURNING id`, [cy.id, b, feed.id, -v.kg, user.id, sesi]);
+    /* BAHAN YANG DICAMPUR SAAT PEMBERIAN.
+       Di kandang Abdur nasi aking tidak ikut diaduk ke campuran kering; dia
+       baru dicampur saat pakan mau diberikan, karena dibasahi air. Jadi angka
+       yang diisi anak kandang (v.kg) adalah campuran KERING yang diambil dari
+       karung — bukan seluruh pakan yang masuk ke bebek.
+       Di sini bagian basahnya dihitung dari resep, dikurangi dari stok, dan
+       pakan terpakai dicatat sebesar JUMLAH KEDUANYA. Tanpa ini FCR akan
+       terlihat jauh lebih bagus dari kenyataan, karena sepertiga pakan yang
+       betul-betul dimakan tidak pernah tercatat.
+       Air tidak dihitung: air bukan pakan. */
+    const campurAkhir = (await c.query(`
+      SELECT ri.inventory_id, i.name, i.unit, ri.bagian, COALESCE(s.qty,0) AS stok,
+             (SELECT SUM(x.bagian) FROM feed_recipe_item x
+               WHERE x.recipe_id = ri.recipe_id AND x.dicampur_awal) AS bagian_kering
+        FROM feed_recipe r
+        JOIN feed_recipe_item ri ON ri.recipe_id = r.id
+        JOIN inventory i ON i.id = ri.inventory_id
+        LEFT JOIN v_inventory_stock s ON s.inventory_id = ri.inventory_id
+       WHERE r.is_active AND NOT ri.dicampur_awal`)).rows;
+    const tambahan = campurAkhir.map(i => ({
+      ...i, butuh: Math.round(v.kg * Number(i.bagian) / Number(i.bagian_kering) * 1000) / 1000
+    }));
+    const kurang = tambahan.filter(i => Number(i.stok) < i.butuh);
+    if (kurang.length)
+      throw new ActionError('Stok tidak cukup untuk campuran akhir — ' + kurang
+        .map(i => `${i.name} butuh ${i.butuh} ${i.unit}, ada ${Number(i.stok)} ${i.unit}`).join('; ')
+        + '. Pakan yang diberikan jadi beda dari resep, dan FCR-nya tidak bisa dipakai.');
+    const totalKg = Math.round((v.kg + tambahan.reduce((s, i) => s + i.butuh, 0)) * 1000) / 1000;
+    const r = await c.query(`INSERT INTO feed_transaction(cycle_id,barn_id,feed_id,type,qty_kg,occurred_at,created_by,sesi) VALUES ($1,$2,$3,'USAGE',$4,now(),$5,$6) RETURNING id`, [cy.id, b, feed.id, -totalKg, user.id, sesi]);
+    for (const i of tambahan)
+      await c.query(`INSERT INTO inventory_tx(inventory_id,type,qty,ref_type,ref_id,note,occurred_at,created_by)
+        VALUES ($1,'OUT',$2,'feed_usage',$3,$4,now(),$5)`,
+        [i.inventory_id, -i.butuh, r.rows[0].id, `Campuran akhir untuk ${v.kg} kg pakan kering`, user.id]);
     const photo = await saveAttachment(c, file, 'feed_transaction', r.rows[0].id, 'pakan', user);
-    await audit(c, user.id, 'CREATE', 'feed_transaction', `Input pakan ${v.kg} kg — Kandang ${v.barn}${photo ? ' — Bukti ' + photo : ''}`, r.rows[0].id);
-    return { id: r.rows[0].id, photo, sesi };
+    const rinci = tambahan.length ? ` (kering ${v.kg} kg + ${tambahan.map(i => `${i.name} ${i.butuh} ${i.unit}`).join(', ')})` : '';
+    await audit(c, user.id, 'CREATE', 'feed_transaction', `Input pakan ${totalKg} kg${rinci} — Kandang ${v.barn}${photo ? ' — Bukti ' + photo : ''}`, r.rows[0].id);
+    return { id: r.rows[0].id, photo, sesi, totalKg, tambahan: tambahan.map(i => ({ nama: i.name, qty: i.butuh, unit: i.unit })) };
   },
   async MORTALITY(c, p, user, file) {
     need(user, ['OWNER', 'MANAGER', 'ANAK_KANDANG']);
@@ -527,11 +560,129 @@ export const ACTIONS = {
   },
   async INVENTORY_IN(c, p, user, file) {
     need(user, ['OWNER', 'ADMIN']);
-    const v = z.object({ item: uuid, qty: z.number().positive(), ref: z.string().min(1) }).parse(p);
-    const r = await c.query(`INSERT INTO inventory_tx(inventory_id,type,qty,ref_type,note,occurred_at,created_by) VALUES ($1,'IN',$2,'purchase',$3,now(),$4) RETURNING id`, [v.item, v.qty, v.ref, user.id]);
+    /* harga opsional supaya barang non-pakan (peralatan, produk panen) tidak
+       dipaksa punya harga. Tapi untuk bahan baku pakan harga WAJIB: tanpa itu
+       bahannya tidak bisa dipakai mencampur, karena harga pakan jadi akan
+       jadi karangan. Lebih baik ditolak di sini daripada ketahuan nanti saat
+       HPP sudah terlanjur salah. */
+    const v = z.object({ item: uuid, qty: z.number().positive(), ref: z.string().min(1),
+      price: z.number().positive().optional() }).parse(p);
+    const it = (await c.query('SELECT name,category,unit FROM inventory WHERE id=$1', [v.item])).rows[0];
+    if (!it) throw new ActionError('Item stok tidak ditemukan.');
+    if (/bahan baku/i.test(it.category) && !v.price)
+      throw new ActionError(`${it.name} adalah bahan baku pakan, jadi harga per ${it.unit} harus diisi. Harga inilah yang dipakai menghitung harga pakan jadi.`);
+    const r = await c.query(`INSERT INTO inventory_tx(inventory_id,type,qty,ref_type,note,price_per_unit,occurred_at,created_by)
+      VALUES ($1,'IN',$2,'purchase',$3,$4,now(),$5) RETURNING id`, [v.item, v.qty, v.ref, v.price ?? null, user.id]);
     await saveAttachment(c, file, 'inventory_tx', r.rows[0].id, 'nota', user);
-    await audit(c, user.id, 'CREATE', 'inventory_tx', `Barang masuk +${v.qty} — ${v.ref}`, r.rows[0].id);
+    await audit(c, user.id, 'CREATE', 'inventory_tx',
+      `Barang masuk ${it.name} +${v.qty} ${it.unit}${v.price ? ` @ ${rp(v.price)}` : ''} — ${v.ref}`, r.rows[0].id);
     return { id: r.rows[0].id };
+  },
+  /* ---------------- RESEP CAMPURAN PAKAN ---------------- */
+  /* Disimpan sebagai perbandingan (bagian), bukan kilogram tetap, supaya satu
+     resep dipakai untuk campuran sebesar apa pun. dicampurAwal memisahkan bahan
+     yang diaduk jadi campuran kering dari bahan yang baru masuk saat pemberian
+     (di kandang Abdur: nasi aking, karena dibasahi air). */
+  async RECIPE_SAVE(c, p, user) {
+    need(user, ['OWNER']);
+    const v = z.object({
+      name: z.string().trim().min(2),
+      items: z.array(z.object({
+        inventoryId: uuid,
+        bagian: z.number().positive(),
+        dicampurAwal: z.boolean()
+      })).min(2)
+    }).parse(p);
+    const ids = v.items.map(i => i.inventoryId);
+    if (new Set(ids).size !== ids.length) throw new ActionError('Ada bahan yang dimasukkan dua kali.');
+    if (!v.items.some(i => i.dicampurAwal))
+      throw new ActionError('Minimal satu bahan harus ikut campuran kering — kalau semuanya dicampur saat pemberian, tidak ada yang bisa disimpan di karung.');
+    const bahan = (await c.query('SELECT id,name,is_active FROM inventory WHERE id = ANY($1)', [ids])).rows;
+    if (bahan.length !== ids.length) throw new ActionError('Ada bahan yang tidak ditemukan di daftar stok.');
+    const mati = bahan.filter(b => !b.is_active);
+    if (mati.length) throw new ActionError(`Bahan nonaktif tidak bisa dipakai di resep: ${mati.map(b => b.name).join(', ')}.`);
+    const farm = (await c.query('SELECT id FROM farm LIMIT 1')).rows[0];
+    /* Resep lama dinonaktifkan, bukan diubah. Pencampuran yang sudah terjadi
+       menunjuk ke resep yang dipakai saat itu — kalau barisnya ditimpa, riwayat
+       pencampuran lama jadi menggambarkan resep yang tidak pernah dipakai. */
+    await c.query('UPDATE feed_recipe SET is_active=false, updated_at=now() WHERE farm_id=$1 AND is_active', [farm.id]);
+    const r = await c.query('INSERT INTO feed_recipe(farm_id,name,created_by) VALUES ($1,$2,$3) RETURNING id', [farm.id, v.name, user.id]);
+    for (const it of v.items)
+      await c.query('INSERT INTO feed_recipe_item(recipe_id,inventory_id,bagian,dicampur_awal) VALUES ($1,$2,$3,$4)',
+        [r.rows[0].id, it.inventoryId, it.bagian, it.dicampurAwal]);
+    const ringkas = v.items.map(i => `${bahan.find(b => b.id === i.inventoryId).name} ${i.bagian}`).join(' · ');
+    await audit(c, user.id, 'CREATE', 'feed_recipe', `Resep campuran "${v.name}" disimpan — ${ringkas}`, r.rows[0].id);
+    return { id: r.rows[0].id };
+  },
+  /* ---------------- CAMPUR PAKAN ---------------- */
+  /* Mengubah bahan baku jadi campuran kering siap simpan. Satu angka dari
+     pengguna (mau bikin berapa kg kering); sisanya dari resep.
+     Yang dicatat: bahan berkurang, stok pakan bertambah, dan harga per kg
+     DIBEKUKAN di feed_mix — harga bahan berubah terus, dan HPP batch lama tidak
+     boleh ikut bergeser setiap kali Abdur beli bekatul dengan harga baru. */
+  async FEED_MIX(c, p, user, file) {
+    need(user, ['OWNER', 'ADMIN']);
+    const v = z.object({ qtyKg: z.number().positive(), note: z.string().trim().max(300).optional() }).parse(p);
+    const farm = (await c.query('SELECT id FROM farm LIMIT 1')).rows[0];
+    const resep = (await c.query('SELECT id,name FROM feed_recipe WHERE farm_id=$1 AND is_active', [farm.id])).rows[0];
+    if (!resep) throw new ActionError('Resep campuran belum diisi. Buka Pengaturan → Resep Campuran dulu.');
+    const items = (await c.query(`
+      SELECT ri.inventory_id, ri.bagian, ri.dicampur_awal, i.name, i.unit,
+             h.harga_rata, COALESCE(s.qty,0) AS stok
+        FROM feed_recipe_item ri
+        JOIN inventory i ON i.id = ri.inventory_id
+        LEFT JOIN v_harga_bahan h ON h.inventory_id = ri.inventory_id
+        LEFT JOIN v_inventory_stock s ON s.inventory_id = ri.inventory_id
+       WHERE ri.recipe_id = $1 ORDER BY i.name`, [resep.id])).rows;
+    const kering = items.filter(i => i.dicampur_awal);
+    const totalBagianKering = kering.reduce((s, i) => s + Number(i.bagian), 0);
+    if (!(totalBagianKering > 0)) throw new ActionError('Resep tidak punya bahan campuran kering.');
+
+    /* Kebutuhan tiap bahan, lalu DUA penjagaan sebelum satu pun baris ditulis:
+       harga harus diketahui, dan stok harus cukup. Dikumpulkan dulu semuanya
+       supaya pesannya menyebut seluruh masalahnya sekaligus — bukan satu per
+       satu yang memaksa Bapak mencoba berkali-kali. */
+    const pakai = kering.map(i => ({
+      ...i, butuh: Math.round(v.qtyKg * Number(i.bagian) / totalBagianKering * 1000) / 1000
+    }));
+    const tanpaHarga = pakai.filter(i => i.harga_rata == null);
+    if (tanpaHarga.length)
+      throw new ActionError(`Harga belum diketahui untuk: ${tanpaHarga.map(i => i.name).join(', ')}. Catat dulu nota pembelian bahan itu lengkap dengan harganya, supaya harga pakan jadi tidak dikarang.`);
+    const kurang = pakai.filter(i => Number(i.stok) < i.butuh);
+    if (kurang.length)
+      throw new ActionError('Stok bahan tidak cukup — ' + kurang
+        .map(i => `${i.name} butuh ${i.butuh} ${i.unit}, ada ${Number(i.stok)} ${i.unit}`).join('; ') + '.');
+
+    const totalRp = pakai.reduce((s, i) => s + i.butuh * Number(i.harga_rata), 0);
+    const hargaKg = Math.round(totalRp / v.qtyKg * 100) / 100;
+
+    /* Pakan jadi masuk sebagai PEMBELIAN pakan jenis GROWER: jalur yang sama
+       dengan pakan yang dibeli jadi, supaya stok pakan, biaya batch, dan FCR
+       tidak perlu tahu pakan itu dicampur sendiri atau dibeli. */
+    const feed = (await c.query(`SELECT id FROM feed WHERE type='GROWER' AND is_active ORDER BY name LIMIT 1`)).rows[0];
+    if (!feed) throw new ActionError('Jenis pakan GROWER belum ada di master data.');
+    const ftx = await c.query(`
+      INSERT INTO feed_transaction(cycle_id,barn_id,feed_id,type,qty_kg,price_per_kg,vendor,ref_no,status,occurred_at,created_by)
+      VALUES (NULL,NULL,$1,'PURCHASE',$2,$3,'Campur sendiri',$4,'APPROVED',now(),$5) RETURNING id`,
+      [feed.id, v.qtyKg, hargaKg, 'MIX-' + Date.now().toString(36).toUpperCase(), user.id]);
+
+    const mix = await c.query(`
+      INSERT INTO feed_mix(farm_id,recipe_id,qty_kg,total_rp,harga_per_kg,feed_tx_id,note,created_by)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
+      [farm.id, resep.id, v.qtyKg, Math.round(totalRp), hargaKg, ftx.rows[0].id, v.note || null, user.id]);
+
+    for (const i of pakai) {
+      await c.query(`INSERT INTO inventory_tx(inventory_id,type,qty,ref_type,ref_id,note,occurred_at,created_by)
+        VALUES ($1,'OUT',$2,'feed_mix',$3,$4,now(),$5)`,
+        [i.inventory_id, -i.butuh, mix.rows[0].id, `Campur pakan ${v.qtyKg} kg`, user.id]);
+      await c.query(`INSERT INTO feed_mix_item(mix_id,inventory_id,qty,harga_satuan) VALUES ($1,$2,$3,$4)`,
+        [mix.rows[0].id, i.inventory_id, i.butuh, i.harga_rata]);
+    }
+    await saveAttachment(c, file, 'feed_mix', mix.rows[0].id, 'bukti', user);
+    await audit(c, user.id, 'CREATE', 'feed_mix',
+      `Campur pakan ${v.qtyKg} kg @ ${rp(hargaKg)}/kg (${rp(Math.round(totalRp))}) — ${pakai.map(i => `${i.name} ${i.butuh}`).join(', ')}`,
+      mix.rows[0].id);
+    return { id: mix.rows[0].id, hargaKg, totalRp: Math.round(totalRp), pakai: pakai.map(i => ({ nama: i.name, qty: i.butuh, unit: i.unit })) };
   },
   async ORDER_CREATE(c, p, user) {
     need(user, ['OWNER', 'ADMIN', 'MANAGER']);

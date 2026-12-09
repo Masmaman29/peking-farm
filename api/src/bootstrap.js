@@ -29,7 +29,7 @@ export async function buildBootstrap(user, batchCode) {
      satu per satu. Di sinyal dan jaringan lambat ini yang paling terasa. */
   const [cfg, bawaanRows, farm, batches, hargaPakanRata, hargaJenis, barnPopRows, barnGerakRows, opname,
     inventory, invTx, customers, orders, corrections, anomalies, harian, mortUmur,
-    mortSebab, stokFarm, stokJenis, pakaiFarm, auditRows, punya, invMati, modalRows] = await Promise.all([
+    mortSebab, stokFarm, stokJenis, pakaiFarm, auditRows, punya, resepRows, mixRows, invMati, modalRows] = await Promise.all([
     config(),
     rows('SELECT key FROM master_config WHERE updated_by IS NULL'),
     one('SELECT * FROM farm ORDER BY created_at LIMIT 1'),
@@ -128,6 +128,21 @@ export async function buildBootstrap(user, batchCode) {
       ? rows('SELECT id,actor_id,action,entity_type,entity_id,detail,occurred_at FROM audit_log WHERE actor_id=$1 ORDER BY id DESC LIMIT 100', [user.id])
       : rows('SELECT id,actor_id,action,entity_type,entity_id,detail,occurred_at,hash FROM audit_log ORDER BY id DESC LIMIT 500'),
     ak && user.barn_id ? one('SELECT cycle_id FROM v_batch_aktif WHERE barn_id=$1 ORDER BY dod_date LIMIT 1', [user.barn_id]) : Promise.resolve(null),
+    /* Resep campuran yang sedang berlaku, berikut harga rata-rata tertimbang
+       dan stok tiap bahannya. Layar memakainya untuk menghitung kebutuhan dan
+       perkiraan harga SEBELUM tombol Campur ditekan — hitungan sebenarnya tetap
+       diulang di server, ini hanya supaya Bapak tahu akibatnya lebih dulu. */
+    rows(`SELECT recipe_id, resep, inventory_id, bahan, unit, bagian, dicampur_awal AS "dicampurAwal",
+                 total_bagian AS "totalBagian", bagian_kering AS "bagianKering",
+                 harga_rata AS "hargaRata", stok
+            FROM v_resep_aktif ORDER BY dicampur_awal DESC, bahan`),
+    /* Riwayat pencampuran, untuk halaman Pakan. */
+    rows(`SELECT m.id, m.qty_kg AS "qtyKg", m.total_rp AS "totalRp", m.harga_per_kg AS "hargaKg",
+                 m.occurred_at AS waktu, m.note, u.name AS oleh,
+                 (SELECT json_agg(json_build_object('bahan', i.name, 'qty', mi.qty, 'harga', mi.harga_satuan))
+                    FROM feed_mix_item mi JOIN inventory i ON i.id=mi.inventory_id WHERE mi.mix_id=m.id) AS bahan
+            FROM feed_mix m JOIN app_user u ON u.id=m.created_by
+           ORDER BY m.occurred_at DESC LIMIT 60`),
     /* Item stok yang sudah dinonaktifkan — hanya supaya bisa diaktifkan kembali
        dari layar Stok. Sengaja dipisah dari DB.inventory, lihat catatan di sana. */
     rows(`SELECT i.id,i.name,i.unit,i.category cat,i.min_qty min,i.avg_weight_kg "avgW",
@@ -423,6 +438,14 @@ export async function buildBootstrap(user, batchCode) {
     expenses: expenses.map(e => ({ id: e.id, date: e.occurred_at, cat: { DOD: 'DOD', PAKAN: 'Pakan', VITAMIN: 'Vitamin', OBAT: 'Obat', LISTRIK: 'Listrik', GAS: 'Gas', SEKAM: 'Sekam', TENAGA_KERJA: 'Tenaga kerja', TRANSPORT: 'Transport', PERALATAN: 'Peralatan', MAINTENANCE: 'Maintenance', LAIN: 'Biaya lain' }[e.category], amount: +e.amount, vendor: e.vendor, ref: e.ref_no, user: e.created_by, status: e.status, locked: e.locked })),
     inventory: inventory.map(i => ({ ...i, qty: +i.qty, min: +i.min, avgW: i.avgW ? +i.avgW : undefined })),
     inventoryNonaktif: invMati.map(i => ({ ...i, qty: +i.qty, min: +i.min, avgW: i.avgW ? +i.avgW : undefined })),
+    /* Resep: harga hanya untuk peran keuangan. Anak kandang tetap perlu tahu
+       takarannya — itu pekerjaannya — tapi tidak perlu tahu rupiahnya. */
+    resep: resepRows.map(r => ({ recipeId: r.recipe_id, resep: r.resep, inventoryId: r.inventory_id,
+      bahan: r.bahan, unit: r.unit, bagian: +r.bagian, dicampurAwal: r.dicampurAwal,
+      totalBagian: +r.totalBagian, bagianKering: +r.bagianKering,
+      hargaRata: fin && r.hargaRata != null ? +r.hargaRata : null, stok: +r.stok })),
+    mixes: fin ? mixRows.map(m => ({ id: m.id, qtyKg: +m.qtyKg, totalRp: +m.totalRp,
+      hargaKg: +m.hargaKg, waktu: m.waktu, note: m.note, oleh: m.oleh, bahan: m.bahan || [] })) : [],
     invTx: invTx.map(t => ({ id: t.id, date: t.occurred_at, item: t.inventory_id, type: t.type, qty: Math.abs(+t.qty), ref: t.ref_type === 'order_item' ? 'Order' : (t.note || t.ref_type), user: t.created_by })),
     // Harga produk juga nominal, jadi ikut ditutup untuk peran non-keuangan.
     // CATATAN: harga yang sama tetap terbuka tanpa login di /api/v1/public/products
