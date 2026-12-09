@@ -450,6 +450,9 @@ document.addEventListener('submit',async e=>{e.preventDefault();const f=e.target
   case 'submit-password':{if(v.password!==v.confirm){toast('Password baru dan ulangannya tidak sama.','err');return;}const r=await act('USER_PASSWORD',{id:f.dataset.id,current:v.current||undefined,password:v.password});if(r){closeModal();toast(r.self?'Password Anda diganti. Perangkat lain diminta login ulang.':'Password pengguna diatur ulang.');render();}break;}
   case 'submit-verify':{const r=await act('ANOMALY_VERIFY',{id:f.dataset.id,note:v.note});if(r){closeModal();toast('Anomali ditandai terverifikasi.');render();}break;}
   case 'submit-reject':reject(f.dataset.kind,f.dataset.id,v.reason);break;
+  case 'submit-harga-nota':{
+    const r=await act('INVENTORY_PRICE_FILL',{item:f.dataset.id,price:+v.price});
+    if(r){closeModal();toast(`Harga dilengkapi di ${r.n} nota — ${num(r.kg,0)} satuan senilai ${rp(r.kg*r.harga)}.`);await loadDB();render();}break;}
   /* Satu form, dua jalur. Pakan jadi tetap lewat FEED_PURCHASE supaya aturan
      approval dan nota mundur yang sudah ada tidak hilang; barang gudang lewat
      INVENTORY_IN. Yang menentukan: pilihan barang di baris pertama. */

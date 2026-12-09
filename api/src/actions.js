@@ -578,6 +578,26 @@ export const ACTIONS = {
       `Barang masuk ${it.name} +${v.qty} ${it.unit}${v.price ? ` @ ${rp(v.price)}` : ''} — ${v.ref}`, r.rows[0].id);
     return { id: r.rows[0].id };
   },
+  /* Melengkapi harga pada nota stok yang dicatat SEBELUM kolom harga ada.
+     Bukan mengubah angka: harga yang sudah terisi ditolak database (migrasi
+     031), dan jumlah stok tidak disentuh sama sekali. Ini satu-satunya cara
+     memperbaiki nota lama tanpa menghapus dan mencatat ulang — yang akan
+     melipatgandakan stok dan merusak riwayatnya. */
+  async INVENTORY_PRICE_FILL(c, p, user) {
+    need(user, ['OWNER', 'ADMIN']);
+    const v = z.object({ item: uuid, price: z.number().positive() }).parse(p);
+    const it = (await c.query('SELECT name,unit FROM inventory WHERE id=$1', [v.item])).rows[0];
+    if (!it) throw new ActionError('Item stok tidak ditemukan.');
+    const r = await c.query(`UPDATE inventory_tx SET price_per_unit=$1
+       WHERE inventory_id=$2 AND type='IN' AND price_per_unit IS NULL
+       RETURNING qty`, [v.price, v.item]);
+    if (!r.rowCount)
+      throw new ActionError(`Semua nota ${it.name} sudah ada harganya. Harga yang sudah terisi tidak bisa diubah — catat nota koreksi kalau keliru.`);
+    const kg = r.rows.reduce((s, x) => s + Number(x.qty), 0);
+    await audit(c, user.id, 'CORRECTION', 'inventory_tx',
+      `Harga dilengkapi pada ${r.rowCount} nota ${it.name}: ${rp(v.price)}/${it.unit} untuk ${kg} ${it.unit} (nota dicatat sebelum kolom harga ada)`, v.item);
+    return { n: r.rowCount, kg, harga: v.price };
+  },
   /* ---------------- RESEP CAMPURAN PAKAN ---------------- */
   /* Disimpan sebagai perbandingan (bagian), bukan kilogram tetap, supaya satu
      resep dipakai untuk campuran sebesar apa pun. dicampurAwal memisahkan bahan

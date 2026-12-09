@@ -70,6 +70,8 @@ export async function buildBootstrap(user, batchCode) {
        (INVENTORY_DELETE); ini hanya supaya tombolnya tidak menyesatkan. */
     rows(`SELECT i.id,i.name,i.unit,i.category cat,i.min_qty min,i.avg_weight_kg "avgW",
             COALESCE(s.qty,0) qty, h.harga_rata AS harga,
+            COALESCE((SELECT count(*) FROM inventory_tx t2
+                       WHERE t2.inventory_id=i.id AND t2.type='IN' AND t2.price_per_unit IS NULL),0)::int AS "notaTanpaHarga",
             (EXISTS (SELECT 1 FROM inventory_tx t WHERE t.inventory_id=i.id)
              OR EXISTS (SELECT 1 FROM product p WHERE p.inventory_id=i.id)) AS "adaTx"
           FROM inventory i
@@ -442,7 +444,8 @@ export async function buildBootstrap(user, batchCode) {
        layar Gudang untuk menunjukkan nilai stok. Nilai stok BUKAN bagian dari
        HPP batch: barang baru membebani batch saat dipakai, bukan saat dibeli. */
     inventory: inventory.map(i => ({ ...i, qty: +i.qty, min: +i.min, avgW: i.avgW ? +i.avgW : undefined,
-      harga: fin && i.harga != null ? +i.harga : null })),
+      harga: fin && i.harga != null ? +i.harga : null,
+      notaTanpaHarga: fin ? i.notaTanpaHarga : 0 })),
     inventoryNonaktif: invMati.map(i => ({ ...i, qty: +i.qty, min: +i.min, avgW: i.avgW ? +i.avgW : undefined })),
     /* Resep: harga hanya untuk peran keuangan. Anak kandang tetap perlu tahu
        takarannya — itu pekerjaannya — tapi tidak perlu tahu rupiahnya. */

@@ -332,6 +332,16 @@ function modalHTML(m,o={}){
     <div class="f"><label>Barang</label><select name="item" data-act="bin-item">${opsi}</select></div>${isi}</form>`,
    `<button class="btn" data-act="modal-close">Batal</button><button class="btn primary" type="submit" form="i-form" ${pilih?'':'disabled'}>Simpan</button>`);}
 
+ /* Melengkapi harga nota lama. Dibuat terpisah dari Barang Masuk dengan
+    sengaja: form ini TIDAK menambah stok, dan itu satu-satunya hal yang
+    ditakutkan Abdur saat harus memperbaiki nota lama. */
+ if(m==='harga-nota'){const e=(DB.inventory||[]).find(x=>(x.uuid||x.id)===o.id);
+  if(!e)return modalWrap('Lengkapi Harga Nota','<p>Item tidak ditemukan.</p>',`<button class="btn" data-act="modal-close">Tutup</button>`);
+  return modalWrap(`Lengkapi Harga — ${e.name}`,`<form class="form" id="hn-form" data-act="submit-harga-nota" data-id="${e.uuid||e.id}">
+   <div class="alert info">${ic('money',16)}<div><b>Stok tidak akan berubah</b>${e.notaTanpaHarga} nota ${e.name} tercatat tanpa harga, karena dicatat sebelum kolom harga ada. Harga yang Bapak isi menempel ke nota itu — jumlahnya tetap ${num(e.qty,0)} ${e.unit}.</div></div>
+   <div class="f"><label>Harga per ${e.unit} (Rp)</label><input name="price" type="number" step="any" min="1" required placeholder="contoh: 7000" autofocus></div>
+   <div class="alert warn">${ic('alert',16)}<div><b>Sekali isi, tidak bisa diubah</b>Harga yang sudah terisi dikunci database. Kalau nanti keliru, perbaikannya lewat nota koreksi, bukan diubah di sini.</div></div></form>`,
+   `<button class="btn" data-act="modal-close">Batal</button><button class="btn primary" type="submit" form="hn-form">Simpan Harga</button>`);}
  /* Resep campuran. Bahan diambil dari item stok berkategori bahan baku, jadi
     tidak ada nama yang diketik dua kali dan harga selalu ketemu notanya. */
  if(m==='resep'){const bahan=(DB.inventory||[]).filter(i=>/bahan baku/i.test(i.cat));
