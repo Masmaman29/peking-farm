@@ -140,7 +140,9 @@ function modalHTML(m,o={}){
   return modalWrap('Ubah Target Batch '+c.code,`<div class="alert info" style="margin-bottom:12px">${ic('duck',16)}<div><b>Hanya target yang bisa diubah</b>Jumlah, harga, dan tanggal DOD tetap terkunci. Perubahan target tercatat di audit trail.</div></div><form class="form" id="ct-form" data-act="submit-cycle-target"><div class="f-row"><div class="f"><label>Target bobot panen (kg/ekor)</label><input name="bobot" type="number" step="0.01" min="0.1" max="20" required value="${c.targetWeight&&c.targetWeight[0]>0?c.targetWeight[0]:''}"></div><div class="f"><label>Target panen (hari)</label><input name="days" type="number" min="1" max="200" required value="${c.targetDays||''}"></div></div><div class="f"><label>Bobot DOD saat datang (gram/ekor) <span style="color:var(--dim);font-weight:600">— boleh dikosongkan</span></label><input name="dodGram" type="number" step="1" min="0" max="500" value="${c.dodWeight>0?Math.round(c.dodWeight*1000):''}"></div><div class="f"><label>Jatah pakan batch ini (gram/ekor/hari)${c.jatah?'':' <span style="color:var(--dim);font-weight:600">\u2014 sekarang ikut pakem farm</span>'}</label>${jatahInputs(c.jatah||MASTER.pakemPakan)}</div></form>`,`<button class="btn" data-act="modal-close">Batal</button><button class="btn primary" type="submit" form="ct-form">Simpan target</button>`);}
  if(m==='feed-use'){const hr=(DB.harian||[]).find(x=>x.barn===o.id);const jam=new Date().getHours();const sesi=o.kind==='PAGI'||o.kind==='SORE'?o.kind:(jam<12?'PAGI':'SORE');const isi=hr&&hr.jatahSesiKg!=null?(Math.round(hr.jatahSesiKg*10)/10):'';
   return modalWrap('Catat Pakan Keluar',`<form class="form" id="fu-form" data-act="submit-feed-use">${hr&&hr.jatahKg!=null?`<div class="alert info" style="margin-bottom:12px">${ic('feed',16)}<div><b>Jatah ${hr.barnName} hari ini ${num(hr.jatahKg,1)} kg</b>${num(hr.jatahGram,0)} gram \u00d7 ${num(hr.pop)} ekor (umur ${hr.umur} hari), dibagi dua: ${num(hr.jatahSesiKg,1)} kg pagi dan ${num(hr.jatahSesiKg,1)} kg sore.</div></div>`:''}<div class="f-row"><div class="f"><label>Jumlah (kg)</label><input name="kg" type="number" step="0.1" min="0.1" required placeholder="0" value="${isi}" autofocus></div>${barnSel('barn',o.id)}</div><div class="f"><label>Waktu pemberian</label><select name="sesi" required><option value="PAGI"${sesi==='PAGI'?' selected':''}>Pagi</option><option value="SORE"${sesi==='SORE'?' selected':''}>Sore</option></select></div><div class="f"><label>Jenis pakan</label><select name="jenis" required><option value="">— pilih jenis —</option><option value="STARTER">Starter</option><option value="GROWER">Grower</option><option value="FINISHER">Finisher</option></select></div>${photoField('fu')}</form>`,`<button class="btn" data-act="modal-close">Batal</button><button class="btn primary" type="submit" form="fu-form">Simpan</button>`);}
- if(m==='purchase'){return modalWrap('Pembelian Pakan',`<div class="alert info" style="margin-bottom:12px">${ic('check',16)}<div><b>Butuh persetujuan Owner</b>Pembelian di atas ${rp(MASTER.ambangApprovalRp)} menunggu approval sebelum menambah stok dan biaya.</div></div><form class="form" id="pur-form" data-act="submit-purchase"><div class="f-row"><div class="f"><label>Jumlah (kg)</label><input name="qty" type="number" min="1" required placeholder="0"></div><div class="f"><label>Harga/kg</label><input name="price" type="number" min="1" required placeholder="harga di nota"></div></div><div class="f"><label>Jenis pakan</label><select name="jenis" required><option value="">— pilih jenis —</option><option value="STARTER">Starter</option><option value="GROWER">Grower</option><option value="FINISHER">Finisher</option></select></div><div class="f"><label>Vendor</label><input name="vendor" required placeholder="nama toko/pemasok"></div><div class="f"><label>Nomor bukti / invoice</label><input name="ref" placeholder="INV-…" required></div><div class="f"><label>Tanggal nota</label><input name="tanggal" type="date" data-act="pur-tanggal" max="${hariIniISO()}" value="${hariIniISO()}" required><small style="color:var(--dim)">Tanggal yang tertulis di nota, bukan hari ini. Mundur lebih dari ${MASTER.batasBackdateHari||7} hari jadi koreksi: wajib beralasan dan harus disetujui Owner.</small></div><div class="f" id="pur-alasan-wrap" hidden><label>Alasan nota terlambat</label><input name="alasanMundur" placeholder="contoh: nota baru ketemu di laci" minlength="5"><small style="color:var(--dim)" id="pur-alasan-info"></small></div>${photoField('pur').replace('AMBIL FOTO','FOTO NOTA')}</form>`,`<button class="btn" data-act="modal-close">Batal</button><button class="btn primary" type="submit" form="pur-form">Simpan</button>`);}
+ /* Modal 'purchase' lama dihapus 10 Des 2026: isinya pindah ke Barang Masuk
+    di Gudang. Dua form untuk hal yang sama persis masalah yang dikeluhkan
+    Abdur, jadi yang lama tidak ditinggalkan sebagai jalur kedua. */
  if(m==='expense'){
   /* T-8: biaya perlu disebut SASARANNYA. Biaya yang menempel pada satu kandang
      masuk langsung ke batch kandang itu. Biaya tingkat farm — gaji, listrik,
@@ -294,11 +296,42 @@ function modalHTML(m,o={}){
   if(!e)return modalWrap('Hapus Item Stok','<p>Item tidak ditemukan.</p>',`<button class="btn" data-act="modal-close">Tutup</button>`);
   return modalWrap('Hapus Item Stok',`<div class="alert warn">${ic('alert',16)}<div><b>${e.name}</b>Item ini belum pernah ada pergerakan stoknya, jadi boleh dihapus betulan. Tindakan ini tidak bisa dibatalkan.</div></div><p style="font-size:13px;color:var(--muted);margin:10px 0 0">Kalau ternyata masih mau dipakai nanti, pilih <b>Nonaktifkan</b> saja — item disembunyikan tapi bisa diaktifkan kembali.</p>`,
    `<button class="btn" data-act="modal-close">Batal</button><button class="btn danger" data-act="inv-hapus" data-id="${e.uuid||e.id}">Hapus Item</button>`);}
- /* Barang Masuk sekarang ikut mencatat HARGA. Untuk bahan baku pakan harga
-    wajib — harga itulah yang dipakai menghitung harga pakan jadi, dan tanpa
-    itu HPP Bapak jadi karangan. Server menolak juga, bukan hanya layar. */
- if(m==='invin'){const dft=o.id?DB.inventory.find(i=>i.id===o.id):null;
-  return modalWrap('Barang Masuk',`<form class="form" id="i-form" data-act="submit-invin"><div class="f"><label>Item</label><select name="item">${DB.inventory.map(i=>`<option value="${i.id}"${dft&&dft.id===i.id?' selected':''}>${i.name}${/bahan baku/i.test(i.cat)?' \u00b7 bahan baku':''}</option>`).join('')}</select></div><div class="f-row"><div class="f"><label>Jumlah</label><input name="qty" type="number" step="any" min="0.001" value="100" required></div><div class="f"><label>Harga per satuan (Rp) <span style="color:var(--dim);font-weight:400">\u2014 wajib untuk bahan baku</span></label><input name="price" type="number" step="any" min="1" placeholder="contoh: 2600"></div></div><div class="f"><label>Referensi nota</label><input name="ref" required placeholder="nomor nota atau nama toko"></div><div class="alert info">${ic('money',16)}<div><b>Harga dipakai menghitung HPP pakan</b>Harga pakan jadi dihitung dari rata-rata tertimbang nota-nota Bapak, bukan dari harga terakhir \u2014 jadi perubahan harga bahan terbawa apa adanya.</div></div>${photoField('iv').replace('AMBIL FOTO','FOTO NOTA')}</form>`,`<button class="btn" data-act="modal-close">Batal</button><button class="btn primary" type="submit" form="i-form">Simpan</button>`);}
+ /* BARANG MASUK — satu pintu untuk semua pembelian yang menambah stok.
+    Permintaan Abdur 10 Des 2026: dulu ada dua tombol untuk hal yang sama —
+    "Pembelian Pakan" di halaman Pakan dan "Barang Masuk" di Gudang. Keduanya
+    berarti "barang datang", dan memisahkannya membuat orang harus tahu dulu
+    barang itu digolongkan ke mana sebelum bisa mencatatnya.
+    Sekarang satu form, dan daftarnya mengikuti isi gudang. Pilihan menentukan
+    jalurnya: pakan jadi lewat FEED_PURCHASE (lengkap dengan approval dan
+    aturan nota mundur), barang gudang lewat INVENTORY_IN. */
+ if(m==='invin'){
+  const inv=DB.inventory||[];
+  const pilih=state.binItem||(o.id?'inv:'+o.id:'');
+  const pakan=pilih.startsWith('feed:');
+  const it=pilih.startsWith('inv:')?inv.find(x=>x.id===pilih.slice(4)):null;
+  const bahanBaku=it&&/bahan baku/i.test(it.cat);
+  const opsi=`<option value="">— pilih barang —</option>
+   <optgroup label="Pakan jadi (siap diberikan)">${[['STARTER','Starter'],['GROWER','Grower'],['FINISHER','Finisher']].map(([k,l])=>`<option value="feed:${k}"${pilih==='feed:'+k?' selected':''}>Pakan ${l}</option>`).join('')}</optgroup>
+   <optgroup label="Bahan baku & barang gudang">${inv.map(x=>`<option value="inv:${x.id}"${pilih==='inv:'+x.id?' selected':''}>${x.name} (${x.unit})</option>`).join('')||'<option disabled>belum ada item</option>'}</optgroup>`;
+  const satuan=pakan?'kg':(it?it.unit:'satuan');
+  const isi=!pilih?`<div class="alert info">${ic('box',16)}<div><b>Pilih barangnya dulu</b>Isian selanjutnya menyesuaikan — pakan jadi perlu vendor dan tanggal nota, barang gudang tidak.</div></div>`
+   :`<div class="f-row">
+      <div class="f"><label>Jumlah (${satuan})</label><input name="qty" type="number" step="any" min="0.001" required placeholder="0"></div>
+      <div class="f"><label>Harga per ${satuan} (Rp)${pakan||bahanBaku?'':' <span style="color:var(--dim);font-weight:400">— boleh kosong</span>'}</label><input name="price" type="number" step="any" min="1" ${pakan||bahanBaku?'required':''} placeholder="harga di nota"></div>
+     </div>
+     ${pakan?`<div class="f"><label>Vendor</label><input name="vendor" required placeholder="nama toko/pemasok"></div>`:''}
+     <div class="f"><label>Nomor bukti / nota</label><input name="ref" required placeholder="${pakan?'INV-…':'nomor nota atau nama toko'}"></div>
+     ${pakan?`<div class="f"><label>Tanggal nota</label><input name="tanggal" type="date" data-act="pur-tanggal" max="${hariIniISO()}" value="${hariIniISO()}" required><small style="color:var(--dim)">Tanggal yang tertulis di nota, bukan hari ini. Mundur lebih dari ${MASTER.batasBackdateHari||7} hari jadi koreksi: wajib beralasan dan harus disetujui Owner.</small></div>
+      <div class="f" id="pur-alasan-wrap" hidden><label>Alasan nota terlambat</label><input name="alasanMundur" placeholder="contoh: nota baru ketemu di laci" minlength="5"><small style="color:var(--dim)" id="pur-alasan-info"></small></div>
+      <div class="alert info">${ic('check',16)}<div><b>Butuh persetujuan Owner</b>Pembelian di atas ${rp(MASTER.ambangApprovalRp)} menunggu approval sebelum menambah stok dan biaya.</div></div>`:''}
+     ${bahanBaku?`<div class="alert info">${ic('money',16)}<div><b>Harga dipakai menghitung HPP pakan</b>Harga pakan jadi dihitung dari rata-rata tertimbang nota-nota Bapak, bukan dari harga terakhir — jadi perubahan harga bahan terbawa apa adanya.</div></div>`:''}
+     ${(pakan?photoField('iv')
+        :photoField('iv').replace('<span style="color:#F29390">*wajib</span>','<span style="color:var(--dim);font-weight:600">— boleh kosong</span>')
+       ).replace('AMBIL FOTO','FOTO NOTA')}`;
+  return modalWrap('Barang Masuk',`<form class="form" id="i-form" data-act="submit-invin" data-mode="${pakan?'feed':'inv'}" data-key="${pilih}">
+    <div class="f"><label>Barang</label><select name="item" data-act="bin-item">${opsi}</select></div>${isi}</form>`,
+   `<button class="btn" data-act="modal-close">Batal</button><button class="btn primary" type="submit" form="i-form" ${pilih?'':'disabled'}>Simpan</button>`);}
+
  /* Resep campuran. Bahan diambil dari item stok berkategori bahan baku, jadi
     tidak ada nama yang diketik dua kali dan harga selalu ketemu notanya. */
  if(m==='resep'){const bahan=(DB.inventory||[]).filter(i=>/bahan baku/i.test(i.cat));

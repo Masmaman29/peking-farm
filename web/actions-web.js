@@ -231,6 +231,9 @@ document.addEventListener('change',e=>{const el=e.target.closest('[data-act]');i
  if(a==='order-customer'){document.getElementById('newcust').hidden=el.value!=='NEW';}
  if(a==='site-product'){openModal('siteorder',{product:el.value});}
  if(a==='prod-src'){const box=document.getElementById('p-inv');if(box)box.hidden=el.value!=='INVENTORY';}
+ /* Barang Masuk: isian di bawahnya berbeda antara pakan jadi dan barang
+    gudang, jadi formnya digambar ulang begitu pilihannya berubah. */
+ if(a==='bin-item'){state.binItem=el.value;renderLayer();}
  /* Tanggal nota pembelian diubah: kalau mundur lebih dari batas, isian alasan
     dimunculkan dan diwajibkan. Batasnya ikut konfigurasi, bukan angka tetap. */
  if(a==='exp-sasaran'){
@@ -353,13 +356,8 @@ document.addEventListener('submit',async e=>{e.preventDefault();const f=e.target
   case 'ak-save-health':{const r=await act('HEALTH',{barn:u.barn,type:v.type,item:v.item,dose:v.dose,note:v.note},file);if(r)done(`${v.type} · ${v.item}`,'ak-sehat');break;}
   case 'submit-correction':{const nv=+v.newVal;if(!(nv>=0)){toast('Isi data baru.','err');return;}const rec=f.dataset.type==='FEED'?DB.feedRecords.find(r=>r.id===f.dataset.id):null;const r=await act('CORRECTION_REQUEST',{type:f.dataset.type,recordId:f.dataset.id,newVal:nv,reason:v.reason+(v.note?' — '+v.note:'')},file);if(r){closeModal();toast('Koreksi diajukan. Status: Pending Approval.');render();}break;}
   case 'submit-order':{const r=await act('ORDER_CREATE',{customer:v.customer,customerName:v.customerName,customerPhone:v.customerPhone,product:v.product,qty:+v.qty,weight:num_(v.weight)||null,priceKg:+v.priceKg,pickup:v.pickup,pay:v.pay});if(r){closeModal();toast(r.pending?`Order ${r.code} dibuat — menunggu approval.`:`Order ${r.code} dibuat. Stok berkurang.`);state.filters.os='ALL';render();}break;}
-  case 'submit-purchase':{if(!needPhoto(f))return;if(!v.jenis){toast('Pilih jenis pakannya.','err');return;}
-    const mundur=mundurHari(v.tanggal),batas=MASTER.batasBackdateHari||7;
-    if(mundur<0){toast('Tanggal nota tidak boleh di masa depan.','err');return;}
-    if(mundur>batas&&(!v.alasanMundur||v.alasanMundur.trim().length<5)){
-      toast(`Nota mundur ${mundur} hari (batas ${batas}). Tulis alasannya dulu.`,'err');return;}
-    const r=await act('FEED_PURCHASE',{qty:+v.qty,price:+v.price,vendor:v.vendor,ref:v.ref,feedType:v.jenis,
-      tanggal:v.tanggal||undefined,alasanMundur:(v.alasanMundur||'').trim()||undefined},file);if(r){closeModal();toast(mundur>batas?`Nota mundur ${mundur} hari dicatat sebagai koreksi — menunggu persetujuan Owner.`:r.pending?'Pembelian dicatat, menunggu approval Owner.':'Pembelian dicatat. Stok pakan bertambah.');render();}break;}
+  /* 'submit-purchase' dihapus bersama modalnya: pembelian pakan sekarang
+     lewat 'submit-invin' di Gudang, jalur FEED_PURCHASE-nya sama persis. */
   case 'submit-expense':{if(!needPhoto(f))return;const r=await act('EXPENSE',{cat:v.cat,amount:+v.amount,vendor:v.vendor,ref:v.ref},file);if(r){closeModal();toast(r.pending?'Biaya dicatat, menunggu approval.':'Biaya dicatat.');render();}break;}
   case 'submit-opname':{if(!needPhoto(f))return;const r=await act('OPNAME',{physical:+v.physical,note:v.note},file);if(r){closeModal();toast(Math.abs(r.diff)>=MASTER.batasSelisihKg?`Opname tersimpan. Selisih ${num(r.diff)} kg — PERLU VERIFIKASI.`:'Opname tersimpan, stok sesuai.',Math.abs(r.diff)>=MASTER.batasSelisihKg?'warn':'ok');render();}break;}
   case 'submit-adjust':{const r=await act('STOCK_ADJUST',{qty:+v.qty,reason:v.reason});if(r){closeModal();toast('Penyesuaian disetujui dan dicatat.');render();}break;}
@@ -452,7 +450,24 @@ document.addEventListener('submit',async e=>{e.preventDefault();const f=e.target
   case 'submit-password':{if(v.password!==v.confirm){toast('Password baru dan ulangannya tidak sama.','err');return;}const r=await act('USER_PASSWORD',{id:f.dataset.id,current:v.current||undefined,password:v.password});if(r){closeModal();toast(r.self?'Password Anda diganti. Perangkat lain diminta login ulang.':'Password pengguna diatur ulang.');render();}break;}
   case 'submit-verify':{const r=await act('ANOMALY_VERIFY',{id:f.dataset.id,note:v.note});if(r){closeModal();toast('Anomali ditandai terverifikasi.');render();}break;}
   case 'submit-reject':reject(f.dataset.kind,f.dataset.id,v.reason);break;
-  case 'submit-invin':{if(!needPhoto(f))return;const r=await act('INVENTORY_IN',{item:v.item,qty:+v.qty,ref:v.ref,price:v.price?+v.price:undefined},file);if(r){closeModal();toast('Barang masuk dicatat.');render();}break;}
+  /* Satu form, dua jalur. Pakan jadi tetap lewat FEED_PURCHASE supaya aturan
+     approval dan nota mundur yang sudah ada tidak hilang; barang gudang lewat
+     INVENTORY_IN. Yang menentukan: pilihan barang di baris pertama. */
+  case 'submit-invin':{
+    const key=String(v.item||'');
+    if(!key){toast('Pilih barangnya dulu.','err');return;}
+    if(key.startsWith('feed:')){
+      if(!needPhoto(f))return;
+      const mundur=mundurHari(v.tanggal),batas=MASTER.batasBackdateHari||7;
+      if(mundur<0){toast('Tanggal nota tidak boleh di masa depan.','err');return;}
+      if(mundur>batas&&(!v.alasanMundur||v.alasanMundur.trim().length<5)){
+        toast(`Nota mundur ${mundur} hari (batas ${batas}). Tulis alasannya dulu.`,'err');return;}
+      const r=await act('FEED_PURCHASE',{qty:+v.qty,price:+v.price,vendor:v.vendor,ref:v.ref,feedType:key.slice(5),
+        tanggal:v.tanggal||undefined,alasanMundur:(v.alasanMundur||'').trim()||undefined},file);
+      if(r){closeModal();state.binItem='';toast(mundur>batas?`Nota mundur ${mundur} hari dicatat sebagai koreksi — menunggu persetujuan Owner.`:r.pending?'Pembelian dicatat, menunggu approval Owner.':'Pembelian dicatat. Stok pakan jadi bertambah.');render();}
+      break;}
+    const r=await act('INVENTORY_IN',{item:key.slice(4),qty:+v.qty,ref:v.ref,price:v.price?+v.price:undefined},file);
+    if(r){closeModal();state.binItem='';toast('Barang masuk dicatat.');await loadDB();render();}break;}
   /* Resep: bahan dengan bagian 0 memang tidak ikut — itu cara menghapus bahan
      dari resep tanpa tombol hapus tersendiri. */
   case 'submit-resep':{
