@@ -812,7 +812,7 @@ function kartuJadwalPanen(){
   <div class="card-h"><h3>Jadwal Panen &amp; Isi Ulang</h3><span class="sub">seluruh farm · ${j.bulanan.length} bulan ke depan</span></div>
   <p style="margin:0 0 14px;font-size:12.5px;color:var(--dim)">Tiap batang satu batch, dari DOD masuk sampai perkiraan panen. Tanggal panen = tanggal DOD + target hari batch itu.</p>
 
-  <div class="jp-bulan">${j.bulanan.map(b=>`<div>${bln(b.dari).toUpperCase()}</div>`).join('')}</div>
+  <div class="jp-wrap"><div class="jp-bulan">${j.bulanan.map(b=>`<div>${bln(b.dari).toUpperCase()}</div>`).join('')}</div>
   <div class="jp-lajur">
     ${j.jeda&&j.jeda.hari>=21?`<div class="jp-jeda" style="left:${(j.jeda.dari-j.mulai)/(j.habis-j.mulai)*100}%"><div class="jp-jeda-t"><b>${j.jeda.hari} hari tanpa panen</b><span>${fmtDate(j.jeda.dari)} – ${fmtDate(new Date(j.habis-86400000))}</span><span>pakan, gaji, listrik tetap jalan</span></div></div>`:''}
     ${tampil.map((x,i)=>{
@@ -823,7 +823,7 @@ function kartuJadwalPanen(){
       return w>=26
         ? `<div class="jp-baris"><div class="jp-bar" style="left:${x.kiri}%;width:${w}%;background:${WARNA_BATCH[i%WARNA_BATCH.length]}" title="${teks}">${teks}</div></div>`
         : `<div class="jp-baris"><div class="jp-bar" style="left:${x.kiri}%;width:${w}%;background:${WARNA_BATCH[i%WARNA_BATCH.length]}" title="${teks}"></div><span class="jp-lbl" style="left:calc(${x.kiri + w}% + 9px)">${teks}</span></div>`;}).join('')}
-  </div>
+  </div></div>
   ${sisa>0?`<p style="margin:2px 0 0;font-size:12.5px;color:var(--dim)">+${sisa} batch lain tidak digambar supaya layarnya tetap terbaca. Semuanya tetap ikut dihitung di ringkasan bulanan di bawah.</p>`:''}
 
   <div class="jp-ring">${j.bulanan.map(b=>`<div><div class="sub">Panen ${blnPendek(b.dari)}</div>
@@ -1438,7 +1438,7 @@ function pgLaporan(){const f=state.filters;const kinds=['Laporan Harian','Lapora
   if(sel==='Laporan Mingguan'){return{cols:['Minggu','Populasi akhir','Mati','Pakan','Bobot','FCR'],rows:[1,2,3,4,5].map(w=>{const d=Math.min(calc.day(),w*7);const end=new Date(dateOfDay(d).getTime()+86399000);const mb=calc.mortByDay().slice((w-1)*7,w*7).reduce((a,b)=>a+b,0);const fb=calc.feedByDay().slice((w-1)*7,w*7).reduce((a,b)=>a+b,0);const ws=calc.weightSeries().find(x=>x.day===w*7)||(w===5?calc.weightSeries().slice(-1)[0]:null);const fs=calc.fcrSeries().find(x=>x.day===(ws?ws.day:0));return['Mgg '+w,num(calc.population(null,end)),mb,fb+' kg',ws?num(ws.avg,2)+' kg':'—',fs&&fs.fcr?num(fs.fcr,2):'—'];})};}
   return{cols:['Ringkasan','Nilai'],rows:[['Siklus',DB.cycle.code],['DOD',DB.cycle.dodQty],['Hari berjalan',calc.day()],['Populasi',num(calc.population())],['Mortalitas',pct(calc.mortPct())],['Pakan kumulatif',num(calc.feedTotal())+' kg'],['Bobot rata-rata',num(calc.avgWeight(),2)+' kg'],['FCR',calc.fcr()?num(calc.fcr().fcr,2):'—'],...(can('finance')?[['Modal berjalan',rp(calc.modal())],['Estimasi laba',rpAtau(calc.estProfit())]]:[])]};})();
  return pageHead('Laporan','Laporan dihasilkan dari data transaksi yang sama dengan dashboard. Unduh CSV untuk dibuka di Excel, atau cetak jadi PDF.',`<button class="btn primary" data-act="export" data-what="${sel}" data-fmt="CSV">${ic('dl',14)} Unduh CSV</button><button class="btn" data-act="export" data-what="${sel}" data-fmt="CETAK">${ic('dl',14)} Cetak / PDF</button>`)+
- `<div class="grid" style="grid-template-columns:240px 1fr"><div class="card flat"><div class="nav">${kinds.map(k=>`<button class="${sel===k?'active':''}" data-act="rep" data-v="${k}">${ic('report')}<span>${k}</span></button>`).join('')}</div></div>
+ `<div class="grid g-lap"><div class="card flat"><div class="nav">${kinds.map(k=>`<button class="${sel===k?'active':''}" data-act="rep" data-v="${k}">${ic('report')}<span>${k}</span></button>`).join('')}</div></div>
  <div class="card"><div class="card-h"><h3>${sel}</h3><div class="row"><div class="f" style="flex-direction:row;align-items:center;gap:6px"><label>Kandang</label><select data-act="repbarn" style="padding:6px 10px">${barnOptions(f.barn||'ALL',true)}</select></div>${sel==='Laporan Harian'?`<div class="f" style="flex-direction:row;align-items:center;gap:6px"><label>Hari</label><select data-act="repday" style="padding:6px 10px">${[...Array(calc.day()).keys()].map(i=>i+1).reverse().map(d=>`<option value="${d}" ${(f.day||calc.day())===d?'selected':''}>H${d} · ${fmtDate(dateOfDay(d))}</option>`).join('')}</select></div>`:''}<div class="f" style="flex-direction:row;align-items:center;gap:6px"><label>Siklus</label><select style="padding:6px 10px"><option>#001</option><option>#000</option></select></div></div></div>
  ${rows.rows.length?`<div class="tbl-wrap"><table><thead><tr>${rows.cols.map(c=>`<th>${c}</th>`).join('')}</tr></thead><tbody>${rows.rows.map(r=>`<tr>${r.map(c=>`<td class="num" style="white-space:normal">${c}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`:emptyState('Tidak ada data untuk filter ini','Ubah filter kandang atau tanggal.')}<p style="color:var(--dim);font-size:11px;margin-top:10px">Dibuat ${fmtDT(DEMO_TODAY)} oleh ${state.user.name} · DEMO DATA</p></div></div>`;}
 

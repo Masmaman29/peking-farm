@@ -103,7 +103,7 @@ function pasangMataPassword(){
     bungkus.appendChild(tbl);
   });
 }
-function renderLayer(){const L=document.getElementById('layer');let html='';if(state.modal){try{html+=modalHTML(state.modal.m,state.modal.opts);}catch(e){console.error(e);const nm=state.modal.m;state.modal=null;setTimeout(()=>toast('Form "'+nm+'" gagal dibuka: '+(e&&e.message||e),'err'),0);}}if(state.aiOpen)html+=aiDrawer();if(state.kamera)html+=kameraHTML();L.innerHTML=html;pasangMataPassword();pasangKamera();const f=L.querySelector('input:not([type=hidden]),select,textarea');if(f&&state.modal&&!state.kamera)setTimeout(()=>f.focus(),50);}
+function renderLayer(){const L=document.getElementById('layer');let html='';if(state.modal){try{html+=modalHTML(state.modal.m,state.modal.opts);}catch(e){console.error(e);const nm=state.modal.m;state.modal=null;setTimeout(()=>toast('Form "'+nm+'" gagal dibuka: '+(e&&e.message||e),'err'),0);}}if(state.aiOpen)html+=aiDrawer();if(state.kamera)html+=kameraHTML();L.innerHTML=html;labeliTabel(L);pasangMataPassword();pasangKamera();const f=L.querySelector('input:not([type=hidden]),select,textarea');if(f&&state.modal&&!state.kamera)setTimeout(()=>f.focus(),50);}
 // Tanggal hari ini menurut zona waktu FARM, untuk input[type=date].
 function hariIniISO(){return hariKalenderFarm(new Date());}
 function modalHTML(m,o={}){
@@ -482,6 +482,31 @@ function layarGagal(g){return `<div class="login-form" style="height:100%"><div 
  ${g.sibuk?'':`<button class="btn primary lg" style="margin-top:18px" data-act="muat-ulang">Coba lagi</button>`}
  <p class="sub" style="margin-top:14px;font-size:12px">Data yang sudah tersimpan di server tidak hilang.</p>
 </div></div>`;}
+/* LABEL TABEL UNTUK LAYAR KECIL — permintaan Abdur 10 Des 2026:
+   "masak tampilan di HP layar bisa kegeser-geser."
+   Di HP lebar isi cuma ~322px sementara tabelnya 860-920px, jadi hampir tiap
+   halaman harus digeser ke samping untuk dibaca. Di layar sempit CSS mengubah
+   tiap baris tabel jadi kartu bertumpuk — tapi begitu ditumpuk, kolomnya
+   kehilangan judul dan angkanya jadi tidak bermakna.
+   Fungsi ini menyalin judul kolom ke tiap sel sebagai data-l, supaya CSS bisa
+   menuliskannya di depan nilainya. Dikerjakan sekali setiap render, untuk
+   SEMUA tabel sekaligus — jadi tabel baru ikut rapi tanpa perlu diingat.
+   Sel yang memang tidak punya judul (kolom tombol) dibiarkan tanpa label. */
+function labeliTabel(akar){
+ (akar||document).querySelectorAll('table').forEach(t=>{
+  const kepala=[...t.querySelectorAll('thead th')].map(th=>th.textContent.trim());
+  if(!kepala.length)return;
+  /* Baris kaki (tfoot) ikut diberi label: di layar sempit dia juga ditumpuk,
+     dan tanpa judul kolom baris "Total farm" cuma deretan angka dan tanda
+     hubung. */
+  t.querySelectorAll('tbody tr, tfoot tr').forEach(tr=>{
+   [...tr.children].forEach((td,i)=>{
+    const l=kepala[i];
+    if(l&&!td.hasAttribute('data-l'))td.setAttribute('data-l',l);
+   });
+  });
+ });
+}
 function render(){const root=document.getElementById('root');
  if(state.gagal){root.innerHTML=layarGagal(state.gagal);renderLayer();return;}
  if(state.view!=='site'&&state.user&&!DB){root.innerHTML='<div class="login-form" style="height:100%"><div class="login-card">'+skeleton()+'</div></div>';return;}
@@ -493,10 +518,10 @@ function render(){const root=document.getElementById('root');
    if(f)setTimeout(()=>{f.focus();f.select&&f.select();},60);
    return;}
  if(state.user.role==='ANAK_KANDANG'&&!DB.cycle){root.innerHTML=akShell(noCycle(),'ak-home');renderLayer();return;}
- if(state.user.role==='ANAK_KANDANG'){const p=AK[state.page]?state.page:'ak-home';const active=p.startsWith('ak-')&&['ak-home','ak-input','ak-kandang','ak-riwayat'].includes(p)?p:(p==='ak-success'?'ak-home':'ak-input');root.innerHTML=akShell(state.loading?skeleton():AK[p](),active);renderLayer();return;}
+ if(state.user.role==='ANAK_KANDANG'){const p=AK[state.page]?state.page:'ak-home';const active=p.startsWith('ak-')&&['ak-home','ak-input','ak-kandang','ak-riwayat'].includes(p)?p:(p==='ak-success'?'ak-home':'ak-input');root.innerHTML=akShell(state.loading?skeleton():AK[p](),active);labeliTabel(root);renderLayer();return;}
  const fn=PAGES[state.page];const bebasSiklus=['pengaturan','pengguna','audit','siklus'].includes(state.page);
  const html=state.loading?skeleton():(!DB.cycle&&!bebasSiklus)?noCycle():(canPage(state.page)&&fn?fn():denied());
- root.innerHTML=renderShell(html);renderLayer();if(!state.loading&&DB.cycle)requestAnimationFrame(drawCharts);}
+ root.innerHTML=renderShell(html);labeliTabel(root);renderLayer();if(!state.loading&&DB.cycle)requestAnimationFrame(drawCharts);}
 function go(page){state.page=page;state.tab=null;state.notif=false;state.sideOpen=false;state.loading=true;tutupKamera();hapusFoto();render();const c=document.getElementById('content');if(c)c.scrollTop=0;setTimeout(()=>{state.loading=false;render();},260);}
 const fd=form=>Object.fromEntries(new FormData(form).entries());
 function formPhotoName(form){const f=form.querySelector('input[type=file]');return f&&f.files&&f.files[0]?f.files[0].name:'IMG-'+Date.now().toString().slice(-6)+'.jpg';}

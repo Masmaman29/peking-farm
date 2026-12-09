@@ -205,6 +205,10 @@ tfoot.total td{border-top:1px solid rgba(255,255,255,.14);font-weight:700;paddin
 /* Jadwal panen & isi ulang (Siklus Ternak). */
 .jp-bulan{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;font-size:11px;color:var(--muted);letter-spacing:.08em;border-bottom:1px solid var(--line);padding-bottom:8px}
 .jp-lajur{position:relative;padding-top:10px}
+/* Jadwal panen punya lebar minimum sendiri (satu lajur per bulan). Di layar
+   sempit dia mendorong halaman jadi bisa digeser; dibungkus supaya geserannya
+   terjadi di dalam jadwalnya saja. */
+.jp-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch}
 .jp-baris{position:relative;height:42px}
 .jp-bar{position:absolute;top:7px;height:28px;border-radius:7px;display:flex;align-items:center;padding:0 11px;font-size:12.5px;font-weight:600;color:#11331F;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .jp-lbl{position:absolute;top:13px;font-size:12.5px;color:var(--muted);white-space:nowrap;pointer-events:none}
@@ -472,7 +476,20 @@ td.r,th.r{text-align:right}
     padding-top:calc(18px + env(safe-area-inset-top,0px));padding-bottom:calc(18px + env(safe-area-inset-bottom,0px))}
   .sidebar.open{transform:none}
   .hamb{display:grid}
-  .topbar{padding:calc(10px + env(safe-area-inset-top,0px)) 14px 10px}
+  /* Bar atas di HP — dirapikan 10 Des 2026. Sebelumnya kotak pencarian
+     memakan selebar layar sehingga pemilih siklus dan tombol keluar terdorong
+     ke baris kedua, dan hampir sepertiga layar habis sebelum isinya terlihat.
+     Di HP: menu, lonceng, pemilih siklus, dan keluar muat satu baris.
+     Pencarian disembunyikan — mengetik perintah panjang bukan cara orang
+     memakai aplikasi ini di kandang; semua halaman sudah ada di menu. */
+  .topbar{padding:calc(10px + env(safe-area-inset-top,0px)) 12px 10px;gap:8px;flex-wrap:nowrap}
+  /* kotak pencarian hanya disembunyikan di HP; di tablet masih muat */
+  @media (max-width:640px){ .topbar .search{display:none} }
+  .topbar .cycle-pill{flex:1 1 auto;min-width:0;overflow:hidden}
+  .topbar .cycle-pill b,.topbar .cycle-pill small,.topbar .cycle-pill div{
+    overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+  .user-pill{gap:6px;padding:4px}
+  .user-pill span:not(.avatar){display:none}
   .content{padding:14px 14px 40px}
   .search{order:9;max-width:none;flex-basis:100%}
   .user-pill span{display:none}
@@ -487,6 +504,84 @@ td.r,th.r{text-align:right}
   .site-nav .links{display:none}
   .drawer{width:100%}
   .f-row{grid-template-columns:1fr}
+}
+/* Halaman Laporan: daftar jenis laporan di kiri, isinya di kanan. Lebar
+   kolomnya dulu dipatok 240px lewat style sebaris, sehingga di HP grid-nya
+   lebih lebar 9px dari layar dan halaman bisa digeser sedikit. Di layar
+   sempit sekarang ditumpuk. */
+.g-lap{grid-template-columns:240px 1fr}
+@media (max-width:760px){ .g-lap{grid-template-columns:1fr} }
+
+/* ---------- Layar kecil: tabel jadi tumpukan kartu ----------
+   Permintaan Abdur 10 Des 2026. Di HP lebar isi hanya ~322px sementara tabel
+   data mencapai 920px, jadi hampir setiap halaman harus digeser ke samping.
+   Di bawah 900px tiap BARIS tabel digambar sebagai kartu: judul kolom di kiri
+   (dari data-l yang dipasang labeliTabel), nilainya di kanan. Tidak ada lagi
+   yang perlu digeser.
+   Tabel yang memang bukan data — misalnya tabel tata letak di dalam form —
+   bisa dikecualikan dengan menambah kelas .tbl-tetap.
+   Batasnya 900px, bukan lebar HP saja: di iPad tegak lebar isi ~700px
+   sementara tabel terlebar 1.263px, jadi di situ pun masih harus digeser. */
+@media (max-width:900px){
+  .tbl-wrap{overflow-x:visible}
+  .tbl-wrap table:not(.tbl-tetap){display:block;width:100%}
+  .tbl-wrap table:not(.tbl-tetap) thead{display:none}
+  .tbl-wrap table:not(.tbl-tetap) tbody{display:block}
+  .tbl-wrap table:not(.tbl-tetap) tbody tr{
+    display:block;border:1px solid var(--line);border-radius:10px;
+    padding:10px 12px;margin-bottom:8px;background:rgba(255,255,255,.015)}
+  .tbl-wrap table:not(.tbl-tetap) tbody td{
+    display:flex;align-items:baseline;justify-content:space-between;gap:12px;
+    border:0;padding:4px 0;text-align:right;white-space:normal}
+  /* Judul kolom boleh menyusut dan memotong kata kalau sempit. Tanpa ini,
+     judul panjang bersama nilainya mendorong barisnya melewati lebar kartu —
+     dan halamannya bisa digeser lagi, persis masalah yang sedang dibereskan. */
+  /* Hanya sel yang PUNYA judul kolom yang diberi label. Sel tanpa judul —
+     kolom tombol, misalnya — kalau tetap diberi ::before kosong, kotak
+     kosongnya ikut mendorong isi sel melewati lebar kartu. */
+  .tbl-wrap table:not(.tbl-tetap) tbody td[data-l]::before{
+    content:attr(data-l);flex:1 1 auto;min-width:0;max-width:52%;text-align:left;
+    overflow-wrap:anywhere;
+    font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
+  /* Nilai di kanan juga harus boleh menyusut; .num dan sejenisnya memasang
+     nowrap, yang membuat sel tidak bisa mengecil sama sekali. */
+  .tbl-wrap table:not(.tbl-tetap) tbody td{min-width:0}
+  .tbl-wrap table:not(.tbl-tetap) tbody td>*{min-width:0;max-width:100%}
+  .tbl-wrap table:not(.tbl-tetap) tbody td[data-l]{white-space:normal}
+  /* Sel tanpa judul kolom (kolom tombol) memakai lebar penuh, rata kiri. */
+  .tbl-wrap table:not(.tbl-tetap) tbody td:not([data-l]){justify-content:flex-start;text-align:left}
+  .tbl-wrap table:not(.tbl-tetap) tbody td:empty{display:none}
+  /* Di tablet ruangnya lebar; kartu baris disusun berdampingan supaya tidak
+     ada lajur kosong panjang di tengah.
+     auto-fit dipakai, BUKAN jumlah kolom tetap: patokannya lebar kartu
+     penampungnya, bukan lebar layar. Tabel kecil yang duduk di kartu sempit
+     tetap satu kolom — dengan dua kolom tetap, tabel itu meluber dan
+     halamannya malah bisa digeser lagi. */
+  .tbl-wrap table:not(.tbl-tetap) tbody{
+    display:grid;grid-template-columns:repeat(auto-fit,minmax(265px,1fr));gap:8px}
+  .tbl-wrap table:not(.tbl-tetap) tbody tr{margin-bottom:0}
+  /* Kaki tabel diperlakukan sama dengan barisnya: satu kartu, label di kiri,
+     nilai di kanan. Sebelumnya dia tetap satu baris mendatar berisi 8 sel —
+     dan itulah satu-satunya yang masih memaksa layar 360px digeser. */
+  .tbl-wrap table:not(.tbl-tetap) tfoot{display:block;margin-top:8px}
+  .tbl-wrap table:not(.tbl-tetap) tfoot tr{
+    display:block;border:1px solid var(--gold);border-radius:10px;padding:10px 12px;
+    background:rgba(198,161,91,.07)}
+  .tbl-wrap table:not(.tbl-tetap) tfoot td{
+    display:flex;align-items:baseline;justify-content:space-between;gap:12px;
+    border:0;padding:4px 0;text-align:right;white-space:normal;min-width:0}
+  .tbl-wrap table:not(.tbl-tetap) tfoot td[data-l]::before{
+    content:attr(data-l);flex:1 1 auto;min-width:0;max-width:52%;text-align:left;
+    overflow-wrap:anywhere;font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
+  /* Sel kosong atau yang isinya cuma tanda hubung tidak perlu memakan baris
+     sendiri di kartu — di tabel mendatar dia penjaga kolom, di kartu dia
+     hanya kebisingan. */
+  .tbl-wrap table:not(.tbl-tetap) tfoot td:empty,
+  .tbl-wrap table:not(.tbl-tetap) tbody td:empty{display:none}
+  /* Deretan tab dibiarkan bisa digeser, tapi diberi tanda supaya terlihat
+     memang ada lanjutannya — bukan terpotong tanpa sebab. */
+  .tabs{overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+  .tabs::-webkit-scrollbar{display:none}
 }
 @media (max-width:520px){
   .g-kpi{grid-template-columns:1fr 1fr}
