@@ -29,7 +29,7 @@ export async function buildBootstrap(user, batchCode) {
      satu per satu. Di sinyal dan jaringan lambat ini yang paling terasa. */
   const [cfg, bawaanRows, farm, batches, hargaPakanRata, hargaJenis, barnPopRows, barnGerakRows, opname,
     inventory, invTx, customers, orders, corrections, anomalies, harian, mortUmur,
-    mortSebab, stokFarm, stokJenis, pakaiFarm, auditRows, punya, modalRows] = await Promise.all([
+    mortSebab, stokFarm, stokJenis, pakaiFarm, auditRows, punya, invMati, modalRows] = await Promise.all([
     config(),
     rows('SELECT key FROM master_config WHERE updated_by IS NULL'),
     one('SELECT * FROM farm ORDER BY created_at LIMIT 1'),
@@ -61,7 +61,19 @@ export async function buildBootstrap(user, batchCode) {
             FROM population_tx t JOIN barn b ON b.id = t.barn_id
            GROUP BY b.code`),
     rows('SELECT * FROM feed_stock_opname ORDER BY occurred_at'),
-    rows('SELECT i.id,i.name,i.unit,i.category cat,i.min_qty min,i.avg_weight_kg "avgW", COALESCE(s.qty,0) qty FROM inventory i LEFT JOIN v_inventory_stock s ON s.inventory_id=i.id WHERE i.is_active ORDER BY i.category,i.name'),
+    /* DB.inventory TETAP hanya berisi item aktif. Daftar ini dipakai juga oleh
+       peringatan stok minimum, KPI dashboard, form barang masuk, dan produk
+       penjualan — kalau item nonaktif ikut masuk ke sini, semuanya ikut salah.
+       Item nonaktif dikirim terpisah di inventoryNonaktif.
+       adaTx menentukan item masih boleh dihapus betulan atau hanya boleh
+       dinonaktifkan. Keputusannya tetap dibuat ulang di server saat menghapus
+       (INVENTORY_DELETE); ini hanya supaya tombolnya tidak menyesatkan. */
+    rows(`SELECT i.id,i.name,i.unit,i.category cat,i.min_qty min,i.avg_weight_kg "avgW",
+            COALESCE(s.qty,0) qty,
+            (EXISTS (SELECT 1 FROM inventory_tx t WHERE t.inventory_id=i.id)
+             OR EXISTS (SELECT 1 FROM product p WHERE p.inventory_id=i.id)) AS "adaTx"
+          FROM inventory i LEFT JOIN v_inventory_stock s ON s.inventory_id=i.id
+          WHERE i.is_active ORDER BY i.category, i.name`),
     rows('SELECT * FROM inventory_tx ORDER BY occurred_at DESC LIMIT 300'),
     rows('SELECT * FROM customer ORDER BY created_at'),
     rows(`SELECT o.*, oi.product_id, oi.qty, oi.weight_kg, oi.price_per_kg, oi.barn_id
@@ -116,6 +128,14 @@ export async function buildBootstrap(user, batchCode) {
       ? rows('SELECT id,actor_id,action,entity_type,entity_id,detail,occurred_at FROM audit_log WHERE actor_id=$1 ORDER BY id DESC LIMIT 100', [user.id])
       : rows('SELECT id,actor_id,action,entity_type,entity_id,detail,occurred_at,hash FROM audit_log ORDER BY id DESC LIMIT 500'),
     ak && user.barn_id ? one('SELECT cycle_id FROM v_batch_aktif WHERE barn_id=$1 ORDER BY dod_date LIMIT 1', [user.barn_id]) : Promise.resolve(null),
+    /* Item stok yang sudah dinonaktifkan — hanya supaya bisa diaktifkan kembali
+       dari layar Stok. Sengaja dipisah dari DB.inventory, lihat catatan di sana. */
+    rows(`SELECT i.id,i.name,i.unit,i.category cat,i.min_qty min,i.avg_weight_kg "avgW",
+            COALESCE(s.qty,0) qty,
+            (EXISTS (SELECT 1 FROM inventory_tx t WHERE t.inventory_id=i.id)
+             OR EXISTS (SELECT 1 FROM product p WHERE p.inventory_id=i.id)) AS "adaTx"
+          FROM inventory i LEFT JOIN v_inventory_stock s ON s.inventory_id=i.id
+          WHERE NOT i.is_active ORDER BY i.category, i.name`),
     /* MODAL BERJALAN SELURUH FARM — permintaan Abdur 9 Des 2026.
        Satu baris per batch yang sedang berjalan, bukan hanya batch yang sedang
        dibuka di layar. Rumus tiap bagiannya SAMA PERSIS dengan uangRow di bawah
@@ -402,6 +422,7 @@ export async function buildBootstrap(user, batchCode) {
     barnCond: barnCond.map(c => ({ id: c.id, date: c.occurred_at, barn: bcode[c.barn_id], temp: +c.temp_c, hum: +c.humidity_pct, litter: c.litter, water: c.water, behavior: c.behavior, user: c.created_by, note: c.note || '' })),
     expenses: expenses.map(e => ({ id: e.id, date: e.occurred_at, cat: { DOD: 'DOD', PAKAN: 'Pakan', VITAMIN: 'Vitamin', OBAT: 'Obat', LISTRIK: 'Listrik', GAS: 'Gas', SEKAM: 'Sekam', TENAGA_KERJA: 'Tenaga kerja', TRANSPORT: 'Transport', PERALATAN: 'Peralatan', MAINTENANCE: 'Maintenance', LAIN: 'Biaya lain' }[e.category], amount: +e.amount, vendor: e.vendor, ref: e.ref_no, user: e.created_by, status: e.status, locked: e.locked })),
     inventory: inventory.map(i => ({ ...i, qty: +i.qty, min: +i.min, avgW: i.avgW ? +i.avgW : undefined })),
+    inventoryNonaktif: invMati.map(i => ({ ...i, qty: +i.qty, min: +i.min, avgW: i.avgW ? +i.avgW : undefined })),
     invTx: invTx.map(t => ({ id: t.id, date: t.occurred_at, item: t.inventory_id, type: t.type, qty: Math.abs(+t.qty), ref: t.ref_type === 'order_item' ? 'Order' : (t.note || t.ref_type), user: t.created_by })),
     // Harga produk juga nominal, jadi ikut ditutup untuk peran non-keuangan.
     // CATATAN: harga yang sama tetap terbuka tanpa login di /api/v1/public/products

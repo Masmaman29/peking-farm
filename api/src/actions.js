@@ -921,6 +921,44 @@ export const ACTIONS = {
     await audit(c, user.id, 'CREATE', 'inventory', `Item stok ${v.name} (${v.category}) dibuat`, r.rows[0].id);
     return { id: r.rows[0].id };
   },
+  /* Nonaktifkan / aktifkan kembali item stok — permintaan Abdur 10 Des 2026.
+     Item yang sudah punya riwayat TIDAK boleh dihapus betulan: catatan barang
+     masuk lamanya akan menggantung tanpa nama dan stok opname jadi tidak bisa
+     ditelusuri. Nonaktif menyembunyikannya dari daftar, riwayatnya tetap utuh. */
+  async INVENTORY_TOGGLE(c, p, user) {
+    need(user, ['OWNER', 'ADMIN']);
+    const v = z.object({ id: uuid }).parse(p);
+    const it = (await c.query('SELECT id,name,is_active FROM inventory WHERE id=$1', [v.id])).rows[0];
+    if (!it) throw new ActionError('Item stok tidak ditemukan.');
+    /* Item yang masih ada isinya jangan dinonaktifkan: stoknya hilang dari layar
+       padahal barangnya masih ada di gudang, dan opname berikutnya jadi selisih
+       yang tidak bisa dijelaskan. */
+    const qty = Number((await c.query('SELECT COALESCE(qty,0) qty FROM v_inventory_stock WHERE inventory_id=$1', [v.id])).rows[0]?.qty || 0);
+    if (it.is_active && qty > 0)
+      throw new ActionError(`${it.name} masih ada ${qty} di gudang. Keluarkan dulu stoknya sebelum dinonaktifkan.`);
+    await c.query('UPDATE inventory SET is_active=NOT is_active WHERE id=$1', [v.id]);
+    await audit(c, user.id, 'UPDATE', 'inventory',
+      `Item stok ${it.name} ${it.is_active ? 'dinonaktifkan' : 'diaktifkan kembali'}`, v.id);
+    return { aktif: !it.is_active };
+  },
+  /* Hapus betulan — HANYA untuk item yang belum pernah dipakai sama sekali.
+     Gunanya satu: membatalkan salah ketik yang baru dibuat. Begitu item punya
+     transaksi atau dipakai produk penjualan, satu-satunya jalan adalah nonaktif. */
+  async INVENTORY_DELETE(c, p, user) {
+    need(user, ['OWNER']);
+    const v = z.object({ id: uuid }).parse(p);
+    const it = (await c.query('SELECT id,name FROM inventory WHERE id=$1', [v.id])).rows[0];
+    if (!it) throw new ActionError('Item stok tidak ditemukan.');
+    const tx = Number((await c.query('SELECT count(*)::int n FROM inventory_tx WHERE inventory_id=$1', [v.id])).rows[0].n);
+    if (tx > 0)
+      throw new ActionError(`${it.name} sudah punya ${tx} catatan pergerakan stok, jadi tidak bisa dihapus. Nonaktifkan saja — riwayatnya tetap tersimpan.`);
+    const pr = Number((await c.query('SELECT count(*)::int n FROM product WHERE inventory_id=$1', [v.id])).rows[0].n);
+    if (pr > 0)
+      throw new ActionError(`${it.name} dipakai oleh ${pr} produk penjualan. Ubah produknya dulu, atau nonaktifkan item ini.`);
+    await c.query('DELETE FROM inventory WHERE id=$1', [v.id]);
+    await audit(c, user.id, 'DELETE', 'inventory', `Item stok ${it.name} dihapus (belum pernah ada transaksi)`, v.id);
+    return { ok: true };
+  },
 
   /* ---------------- KANDANG ---------------- */
   async BARN_CREATE(c, p, user) {

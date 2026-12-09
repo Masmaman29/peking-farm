@@ -207,6 +207,12 @@ document.addEventListener('click',e=>{
   case 'toggle-archived':state.showArchived=!state.showArchived;render();break;
   case 'barn-toggle':act('BARN_TOGGLE',{code:d.id}).then(r=>{if(r){toast(r.active?'Kandang diaktifkan.':'Kandang dinonaktifkan.');render();}});break;
   case 'user-toggle':act('USER_TOGGLE',{id:d.id}).then(r=>{if(r){toast(r.active?'Pengguna diaktifkan.':'Pengguna dinonaktifkan.');render();}});break;
+  /* Kelola item stok. Pesan penolakan dari server (masih ada isinya, sudah
+     punya riwayat) sengaja ditampilkan apa adanya lewat act() — alasannya yang
+     berguna buat Bapak, bukan kata "gagal". */
+  case 'inv-toggle':act('INVENTORY_TOGGLE',{id:d.id}).then(r=>{if(r){toast(r.aktif?'Item stok diaktifkan kembali.':'Item stok dinonaktifkan.');render();}});break;
+  case 'inv-hapus':act('INVENTORY_DELETE',{id:d.id}).then(r=>{if(r){closeModal();toast('Item stok dihapus.');render();}});break;
+  case 'stok-nonaktif':state.stokNonaktif=!state.stokNonaktif;render();break;
   case 'export':{if(d.fmt==='CETAK'){cetakLaporan(d.what);}else{unduhCSV(d.what);}break;}
   case 'toast':toast(d.msg,d.k||'ok');if(d.close)closeModal();break;
   case 'ak-barn':state.filters.akBarn=d.v;render();break;
