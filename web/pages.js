@@ -1126,7 +1126,12 @@ function kartuCampuran(){
   ${lingkup('farm','Campuran pakan sendiri',resepTeks,
    akhir.length?`${akhir.map(x=>x.bahan).join(', ')} tidak ikut disimpan di karung — dikurangi otomatis saat pakan diberikan, ${num(bk,0)} kering : ${num(akhir.reduce((s,x)=>s+x.bagian,0),0)} basah.`:'',
    can('masterData')?`<button class="btn ghost sm" data-act="modal" data-m="resep">Ubah resep</button>`:'')}
-  ${terakhir&&can('finance')?`<div class="row" style="gap:24px;flex-wrap:wrap;margin-bottom:12px">
+  ${kering.length?`<div class="takaran">
+   <div class="takaran-h">Takaran tetap \u00b7 sekali campur <b>200 kg</b> kering</div>
+   <div class="takaran-grid">${kering.map(x=>`<div><span>${x.bahan}</span><b class="num">${num(200*x.bagian/bk,0)}<small> ${x.unit}</small></b></div>`).join('')}</div>
+   ${akhir.length?`<div class="takaran-note">Saat memberi pakan: tiap <b>${num(bk,0)} kg</b> campuran kering, tambah <b>${akhir.map(x=>`${num(x.bagian,0)} kg ${x.bahan.toLowerCase()}`).join(' + ')}</b>.</div>`:''}
+  </div>`:''}
+ ${terakhir&&can('finance')?`<div class="row" style="gap:24px;flex-wrap:wrap;margin-bottom:12px">
     <div><div style="font-size:12px;color:var(--muted)">Harga pakan jadi terakhir</div><div class="num" style="font-size:24px;font-weight:800;color:var(--gold)">${rp(terakhir.hargaKg)}<small style="font-size:12px;color:var(--muted)">/kg</small></div></div>
     <div><div style="font-size:12px;color:var(--muted)">Dicampur terakhir</div><div class="num" style="font-size:24px;font-weight:800">${num(terakhir.qtyKg,0)}<small style="font-size:12px;color:var(--muted)"> kg</small></div><div style="font-size:11.5px;color:var(--dim)">${fmtDT(terakhir.waktu)}</div></div>
    </div>`:''}

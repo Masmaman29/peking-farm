@@ -213,6 +213,7 @@ document.addEventListener('click',e=>{
   case 'inv-toggle':act('INVENTORY_TOGGLE',{id:d.id}).then(r=>{if(r){toast(r.aktif?'Item stok diaktifkan kembali.':'Item stok dinonaktifkan.');render();}});break;
   case 'inv-hapus':act('INVENTORY_DELETE',{id:d.id}).then(r=>{if(r){closeModal();toast('Item stok dihapus.');render();}});break;
   case 'stok-nonaktif':state.stokNonaktif=!state.stokNonaktif;render();break;
+  case 'campur-pilih':state.campurKg=+d.v;renderLayer();break;
 
   case 'export':{if(d.fmt==='CETAK'){cetakLaporan(d.what);}else{unduhCSV(d.what);}break;}
   case 'toast':toast(d.msg,d.k||'ok');if(d.close)closeModal();break;

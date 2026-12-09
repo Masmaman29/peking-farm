@@ -304,10 +304,19 @@ function modalHTML(m,o={}){
  if(m==='resep'){const bahan=(DB.inventory||[]).filter(i=>/bahan baku/i.test(i.cat));
   const lama=DB.resep||[];
   if(bahan.length<2)return modalWrap('Resep Campuran',`<div class="alert warn">${ic('alert',16)}<div><b>Bahan baku belum cukup</b>Tambahkan dulu item stok berkategori <b>Bahan baku pakan</b> di halaman Stok & Gudang, minimal dua bahan.</div></div>`,`<button class="btn" data-act="modal-close">Tutup</button><button class="btn primary" data-act="go" data-page="stok">Buka Stok & Gudang</button>`);
-  const baris=i=>{const l=lama.find(x=>x.inventoryId===i.id);
-   return `<tr><td><b>${i.name}</b><div style="color:var(--dim);font-size:11.5px">${i.unit}${l?'':' \u00b7 belum di resep'}</div></td>
-    <td><input name="bg_${i.id}" type="number" step="any" min="0" value="${l?l.bagian:0}" style="width:90px"></td>
-    <td><select name="ak_${i.id}"><option value="1"${!l||l.dicampurAwal?' selected':''}>Diaduk di awal</option><option value="0"${l&&!l.dicampurAwal?' selected':''}>Saat pemberian</option></select></td></tr>`;};
+  /* Usulan bagian untuk resep yang belum pernah diisi. Dicocokkan dari nama
+     bahan, memakai pakem Abdur 10 Des 2026: sentrat 2 \u00b7 nasi aking 3 \u00b7 jagung 1
+     \u00b7 bekatul 2, dengan nasi aking dicampur saat pemberian karena dibasahi air.
+     Hanya USULAN yang terisi di kotaknya \u2014 Bapak tetap yang menyimpan, dan boleh
+     mengubahnya. Bahan yang namanya tidak dikenali diisi 0 supaya tidak
+     diam-diam ikut ke resep. */
+  const PAKEM=[[/sentrat|konsentrat|kgp/i,2,true],[/aking/i,3,false],[/jagung/i,1,true],[/bekatul|katul|dedak/i,2,true]];
+  const usul=i=>{const m=PAKEM.find(([re])=>re.test(i.name));return m?{bagian:m[1],awal:m[2]}:{bagian:0,awal:true};};
+  const baris=i=>{const l=lama.find(x=>x.inventoryId===i.id);const u=usul(i);
+   const bg=l?l.bagian:u.bagian, aw=l?l.dicampurAwal:u.awal;
+   return `<tr><td><b>${i.name}</b><div style="color:var(--dim);font-size:11.5px">${i.unit}${l?'':(u.bagian?' \u00b7 usulan pakem':' \u00b7 belum di resep')}</div></td>
+    <td><input name="bg_${i.id}" type="number" step="any" min="0" value="${bg}" style="width:90px"></td>
+    <td><select name="ak_${i.id}"><option value="1"${aw?' selected':''}>Diaduk di awal</option><option value="0"${!aw?' selected':''}>Saat pemberian</option></select></td></tr>`;};
   return modalWrap('Resep Campuran Pakan',`<form class="form" id="r-form" data-act="submit-resep">
    <div class="f"><label>Nama resep</label><input name="name" required value="${lama.length?lama[0].resep.replace(/"/g,'&quot;'):'Campuran Grower'}"></div>
    <div class="alert info">${ic('feed',16)}<div><b>Isi perbandingan, bukan kilogram</b>Contoh sentrat 2 \u00b7 nasi aking 3 \u00b7 jagung 1 \u00b7 bekatul 2. Dengan perbandingan, satu resep bisa dipakai untuk campuran 50 kg maupun 500 kg. Bahan dengan bagian 0 tidak ikut.</div></div>
@@ -327,7 +336,9 @@ function modalHTML(m,o={}){
   const total=pakai.reduce((s,x)=>s+x.butuh*(x.hargaRata||0),0);
   const siap=!kurang.length&&!tanpaHarga.length&&kg>0;
   return modalWrap('Campur Pakan',`<form class="form" id="c-form" data-act="submit-campur">
-   <div class="f"><label>Mau bikin berapa kg campuran kering?</label><input name="qtyKg" id="campur-kg" type="number" step="any" min="1" value="${kg}" required data-act="campur-kg"></div>
+   <div class="f"><label>Mau bikin berapa kg campuran kering?</label>
+    <div class="row" style="gap:6px;margin-bottom:8px">${[100,200,400,500].map(n=>`<button type="button" class="btn ${n===kg?'primary':'ghost'} sm" data-act="campur-pilih" data-v="${n}">${n} kg</button>`).join('')}</div>
+    <input name="qtyKg" id="campur-kg" type="number" step="any" min="1" value="${kg}" required data-act="campur-kg"></div>
    <div class="tbl-wrap"><table><thead><tr><th>Bahan</th><th class="r">Butuh</th><th class="r">Stok</th>${can('finance')?'<th class="r">Harga</th>':''}</tr></thead><tbody>
     ${pakai.map(x=>`<tr><td>${x.bahan}</td><td class="r num">${num(x.butuh,1)} ${x.unit}</td><td class="r num" style="color:${x.stok<x.butuh?'#F29390':'var(--muted)'}">${num(x.stok,1)}</td>${can('finance')?`<td class="r num">${x.hargaRata==null?'<span style="color:#F29390">belum ada nota</span>':rp(x.butuh*x.hargaRata)}</td>`:''}</tr>`).join('')}
    </tbody>${can('finance')&&siap?`<tfoot class="total"><tr><td colspan="${can('finance')?3:2}"><b>Total ${num(kg,0)} kg</b></td><td class="r num"><b>${rp(total)}</b></td></tr><tr><td colspan="3" style="color:var(--muted)">Harga pakan jadi</td><td class="r num"><b style="color:var(--gold)">${rp(total/kg)}/kg</b></td></tr></tfoot>`:''}</table></div>
