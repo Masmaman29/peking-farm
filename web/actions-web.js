@@ -366,6 +366,9 @@ document.addEventListener('submit',async e=>{e.preventDefault();const f=e.target
    const jt=bacaJatah(v);const lama=DB.cycle.jatah||MASTER.pakemPakan||[];
    const r=await act('CYCLE_TARGET',{code:DB.cycle.code,targetDays:hari,targetBobotMin:bobot,bobotDodKg:(+v.dodGram||0)/1000,...(jt&&jt.some((x,i)=>x!==lama[i])?{jatah:jt}:{})});
    if(r){closeModal();toast(`Target batch ${r.code} diubah: ${num(bobot,2)} kg di hari ke-${hari}.`);render();}break;}
+  case 'submit-cycle-dod':{if(!v.dodDate){toast('Isi tanggal DOD yang benar.','err');return;}
+   const r=await act('CYCLE_DOD_DATE',{code:DB.cycle.code,dodDate:v.dodDate});
+   if(r){closeModal();toast(`Tanggal DOD batch ${r.code} diperbaiki: ${r.dari} → ${r.ke}.`);render();}break;}
   case 'submit-panen':{const tb=bacaTimbangan();if(!tb.length){toast('Isi minimal satu timbangan: jumlah ekor dan beratnya.','err');return;}
    if(tb.some(t=>!(t.ekor>0)||!(t.kg>0))){toast('Ada baris timbangan yang belum lengkap. Isi ekor dan berat, atau hapus barisnya.','err');return;}
    if(!(+v.harga>0)){toast('Isi harga per kg.','err');return;}if(!needPhoto(f))return;

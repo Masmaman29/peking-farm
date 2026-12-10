@@ -981,6 +981,67 @@ export const ACTIONS = {
     }
     return { code: cy.code };
   },
+
+  /* Memperbaiki tanggal DOD yang salah ketik.
+   *
+   * Tanggal DOD menentukan umur bebek, jatah pakan harian, perkiraan panen,
+   * dan pembebanan biaya per ekor-hari — karena itu dikunci. Tapi salah ketik
+   * di hari pertama itu wajar, dan satu-satunya jalan keluar sebelum ini
+   * adalah menutup batch lalu membuat batch baru, yang meninggalkan batch
+   * tertutup palsu dengan rugi sebesar modal DOD.
+   *
+   * Jendelanya sengaja sempit: hanya selama batch belum punya catatan apa
+   * pun selain DOD masuk. Begitu pakan pertama tercatat, pintunya tertutup
+   * dan tanggalnya terkunci lagi. Lihat migrasi 032. */
+  async CYCLE_DOD_DATE(c, p, user) {
+    need(user, ['OWNER', 'MANAGER']);
+    const v = z.object({
+      code: z.string().min(1),
+      dodDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Tanggal DOD harus berbentuk YYYY-MM-DD.')
+    }).parse(p);
+
+    /* Tanggalnya diambil sebagai teks lewat to_char, bukan lewat objek Date:
+       kolom date yang dibungkus Date lalu di-toISOString bisa mundur sehari
+       kalau zona waktu server beda dengan zona waktu farm. */
+    const cy = (await c.query(`SELECT *, to_char(dod_date,'YYYY-MM-DD') AS dod_iso FROM cycle WHERE code=$1 AND status='ACTIVE'`, [v.code])).rows[0];
+    if (!cy) throw new ActionError('Batch tidak ditemukan atau sudah ditutup.');
+
+    const lama = cy.dod_iso;
+    if (lama === v.dodDate) throw new ActionError('Tanggal DOD-nya sama dengan yang sudah tercatat.');
+
+    /* Hari ini menurut kalender farm, bukan menurut jam server. */
+    const zona = (await c.query(`SELECT value FROM master_config WHERE key='zona_waktu'`)).rows[0];
+    const tz = (() => { try { return JSON.parse(zona && zona.value); } catch (_) { return null; } })() || 'Asia/Jakarta';
+    const hariIni = (await c.query(`SELECT to_char((now() AT TIME ZONE $1)::date,'YYYY-MM-DD') d`, [tz])).rows[0].d;
+    if (v.dodDate > hariIni) throw new ActionError('Tanggal DOD tidak boleh di masa depan.');
+    const setahunLalu = (await c.query(`SELECT to_char((now() AT TIME ZONE $1)::date - 365,'YYYY-MM-DD') d`, [tz])).rows[0].d;
+    if (v.dodDate < setahunLalu) throw new ActionError('Tanggal DOD lebih dari setahun ke belakang. Periksa lagi tanggalnya.');
+
+    /* Jendelanya ditutup oleh catatan yang angkanya sudah terlanjur dihitung
+       dari tanggal lama. Diperiksa satu per satu supaya pesannya menyebut
+       apa yang menghalangi, bukan sekadar "tidak bisa". */
+    const ada = async (sql, args) => +(await c.query(sql, args)).rows[0].n > 0;
+    if (await ada(`SELECT COUNT(*) n FROM feed_transaction WHERE cycle_id=$1 AND deleted_at IS NULL`, [cy.id]))
+      throw new ActionError(`Batch ${cy.code} sudah punya catatan pakan, jadi tanggal DOD-nya terkunci. Jatah harian dan FCR sudah dihitung dari tanggal yang lama.`);
+    if (await ada(`SELECT COUNT(*) n FROM weight_record WHERE cycle_id=$1 AND deleted_at IS NULL`, [cy.id]))
+      throw new ActionError(`Batch ${cy.code} sudah pernah ditimbang, jadi tanggal DOD-nya terkunci. Umur pada tiap timbangan sudah terlanjur tercatat.`);
+    if (await ada(`SELECT COUNT(*) n FROM population_tx WHERE cycle_id=$1 AND type <> 'DOD_IN'`, [cy.id]))
+      throw new ActionError(`Batch ${cy.code} sudah ada perubahan populasi — kematian, pindah kandang, atau panen. Tanggal DOD-nya terkunci.`);
+
+    /* Penanda ini yang dibaca trigger pengunci di database. Lokal transaksi,
+       jadi mati sendiri begitu action ini selesai. */
+    await c.query(`SELECT set_config('pf.ubah_dod', $1, true)`, [cy.id]);
+    await c.query(`UPDATE cycle SET dod_date=$1, updated_by=$2, updated_at=now() WHERE id=$3`, [v.dodDate, user.id, cy.id]);
+    /* Baris DOD di ledger populasi ikut digeser. Kalau tidak, populasi pada
+       hari-hari di antara tanggal lama dan baru terbaca nol. */
+    await c.query(`UPDATE population_tx SET occurred_at=$1 WHERE cycle_id=$2 AND type='DOD_IN'`, [v.dodDate, cy.id]);
+    await c.query(`SELECT set_config('pf.ubah_dod', '', true)`);
+
+    await audit(c, user.id, 'UPDATE', 'cycle', `Tanggal DOD batch ${cy.code} diperbaiki — ${lama} → ${v.dodDate}`, cy.id,
+      null, { code: cy.code, dari: lama, ke: v.dodDate });
+    return { code: cy.code, dari: lama, ke: v.dodDate };
+  },
+
   async CYCLE_CLOSE(c, p, user) {
     need(user, ['OWNER']);
     const v = z.object({ code: z.string().trim().optional(), barn: z.string().trim().optional(), note: z.string().trim().optional(), carryRemaining: z.boolean().optional() }).parse(p);

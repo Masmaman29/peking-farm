@@ -673,6 +673,14 @@ function kartuRiwayatHargaPakan(){
     </tbody></table></div></div>`).join('')}
   </div>`;
 }
+/* Batch yang belum punya catatan apa pun selain DOD masuk. Hanya selama itu
+   tanggal DOD boleh diperbaiki — begitu pakan pertama tercatat, jatah harian
+   dan FCR sudah terlanjur dihitung dari tanggal lama. Syarat yang sama
+   diperiksa ulang di server (action CYCLE_DOD_DATE); di sini cuma supaya
+   tombolnya tidak muncul kalau sudah pasti ditolak. */
+function batchMasihBersih(){const c=DB.cycle;if(!c||c.stage==='HARVEST')return false;
+ return (DB.pakanKg||0)===0 && !(DB.weights||[]).length && !(DB.popTx||[]).some(t=>t.type!=='DOD_MASUK');}
+
 function halamanKandang(){const c=DB.cycle;if(!c)return '';
  const role=state.user.role;const ak=role==='ANAK_KANDANG';const kelola=['OWNER','MANAGER'].includes(role);
  const rows=(DB.harian||[]).filter(x=>x.code===c.code);const h=ak?(rows.find(x=>x.barn===state.user.barn)||rows[0]):rows[0];
@@ -697,9 +705,9 @@ function halamanKandang(){const c=DB.cycle;if(!c)return '';
   ...DB.mortality.map(m=>({t:m.date,k:'Kematian · '+m.cause,j:m.qty+' ekor',o:m.user})),
   ...DB.weights.map(w=>({t:w.date,k:'Timbang sampel · '+w.n+' ekor',j:num(w.avg,2)+' kg/ekor',o:w.user})),
   ...panen.map(x=>({t:toDate(x.date),k:'Panen · '+x.pembeli,j:x.qty+' ekor · '+num(x.kg,1)+' kg',o:null,on:x.oleh})),
-  ...DB.popTx.filter(t=>t.type==='DOD_IN').map(t=>({t:t.date,k:'DOD masuk',j:t.qty+' ekor',o:t.user}))].sort((a,b)=>b.t-a.t).slice(0,40);
+  ...DB.popTx.filter(t=>t.type==='DOD_MASUK').map(t=>({t:t.date,k:'DOD masuk',j:t.qty+' ekor',o:t.user}))].sort((a,b)=>b.t-a.t).slice(0,40);
  const fcrAkhir=pKg>0&&DB.pakanKg>0?DB.pakanKg/pKg:null;
- return `<div class="hero" style="min-height:0;padding:20px 22px"><div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:flex-start"><div><h2 style="font-size:22px">${h?h.barnName:'Batch '+c.code} ${stBadge(c.stage==='HARVEST'?'PANEN':'AKTIF')}</h2><div class="meta" style="font-weight:500;gap:6px">Batch ${c.code} · ${c.breed} · DOD masuk ${fmtDate(c.dodDate)}</div></div>${kelola?`<button class="btn sm" data-act="modal" data-m="cycle-target">Ubah Target</button>`:''}</div>
+ return `<div class="hero" style="min-height:0;padding:20px 22px"><div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:flex-start"><div><h2 style="font-size:22px">${h?h.barnName:'Batch '+c.code} ${stBadge(c.stage==='HARVEST'?'PANEN':'AKTIF')}</h2><div class="meta" style="font-weight:500;gap:6px">Batch ${c.code} · ${c.breed} · DOD masuk ${fmtDate(c.dodDate)}</div></div><div class="row" style="gap:8px">${kelola&&batchMasihBersih()?`<button class="btn sm" data-act="modal" data-m="cycle-dod">Ubah tanggal DOD</button>`:''}${kelola?`<button class="btn sm" data-act="modal" data-m="cycle-target">Ubah Target</button>`:''}</div></div>
   <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:12px;margin-top:14px"><div><b style="font-size:20px">Hari ke-${d}</b><small style="display:block;color:var(--muted)">dari ${c.targetDays} hari</small></div><div><b class="num" style="font-size:20px">${num(hidup)}</b><small style="display:block;color:var(--muted)">ekor hidup</small></div><div><b class="num" style="font-size:20px">${teksTarget()} kg</b><small style="display:block;color:var(--muted)">target bobot panen</small></div><div><b style="font-size:20px">${fmtDate(dateOfDay(c.targetDays))}</b><small style="display:block;color:var(--muted)">perkiraan panen</small></div></div></div>
  ${kerja}
  <p class="nav-sec" style="padding:18px 2px 8px">Angka batch ini</p>
