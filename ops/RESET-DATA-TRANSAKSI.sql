@@ -44,6 +44,7 @@ UNION ALL SELECT 'timbang/ekor',  count(*) FROM weight_sample
 UNION ALL SELECT 'biaya',         count(*) FROM expense
 UNION ALL SELECT 'penjualan',     count(*) FROM sale
 UNION ALL SELECT 'order',         count(*) FROM "order"
+UNION ALL SELECT 'campur pakan',  count(*) FROM feed_mix
 UNION ALL SELECT 'foto',          count(*) FROM attachment
 UNION ALL SELECT 'jejak audit',   count(*) FROM audit_log
 ORDER BY 1;
@@ -64,6 +65,8 @@ TRUNCATE TABLE
   barn_condition,
   expense,
   inventory_tx,
+  feed_mix,
+  feed_mix_item,
   "order",
   order_item,
   sale,
@@ -89,6 +92,7 @@ UNION ALL SELECT 'timbang/ekor',  count(*) FROM weight_sample
 UNION ALL SELECT 'biaya',         count(*) FROM expense
 UNION ALL SELECT 'penjualan',     count(*) FROM sale
 UNION ALL SELECT 'order',         count(*) FROM "order"
+UNION ALL SELECT 'campur pakan',  count(*) FROM feed_mix
 UNION ALL SELECT 'foto',          count(*) FROM attachment
 UNION ALL SELECT 'jejak audit',   count(*) FROM audit_log
 ORDER BY 1;
