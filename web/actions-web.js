@@ -366,6 +366,11 @@ document.addEventListener('submit',async e=>{e.preventDefault();const f=e.target
    const jt=bacaJatah(v);const lama=DB.cycle.jatah||MASTER.pakemPakan||[];
    const r=await act('CYCLE_TARGET',{code:DB.cycle.code,targetDays:hari,targetBobotMin:bobot,bobotDodKg:(+v.dodGram||0)/1000,...(jt&&jt.some((x,i)=>x!==lama[i])?{jatah:jt}:{})});
    if(r){closeModal();toast(`Target batch ${r.code} diubah: ${num(bobot,2)} kg di hari ke-${hari}.`);render();}break;}
+  case 'submit-jatah-sesuai':{const jt=bacaJatah(v);if(!jt){toast('Isi kelima jatah gramnya.','err');return;}
+   const c=DB.cycle,bobot=c.targetWeight&&c.targetWeight[0]>0?c.targetWeight[0]:0,hari=+c.targetDays||0;
+   if(!(bobot>0)||!(hari>0)){toast('Target bobot dan hari panen batch ini belum diisi. Isi lewat Ubah Target dulu.','err');return;}
+   const r=await act('CYCLE_TARGET',{code:c.code,targetDays:hari,targetBobotMin:bobot,jatah:jt});
+   if(r){closeModal();toast(`Jatah batch ${r.code} disesuaikan: ${jt.join(' / ')} g/ekor/hari.`);render();}break;}
   case 'submit-cycle-dod':{if(!v.dodDate){toast('Isi tanggal DOD yang benar.','err');return;}
    const r=await act('CYCLE_DOD_DATE',{code:DB.cycle.code,dodDate:v.dodDate});
    if(r){closeModal();toast(`Tanggal DOD batch ${r.code} diperbaiki: ${r.dari} → ${r.ke}.`);render();}break;}

@@ -409,6 +409,25 @@ const LABEL_UMUR=['Umur 1–7 hari','Umur 8–14 hari','Umur 15–21 hari','Umur
 const SEBAB_MATI=['Belum diketahui','Lemah / kerdil','Terinjak','Sakit (diare)','Sakit (pernapasan)','Sakit (lainnya)','Kaki lumpuh','Predator','Lainnya'];
 const opsiSebab=(pilih)=>SEBAB_MATI.map(s=>`<option${s===pilih?' selected':''}>${s}</option>`).join('');
 function jatahInputs(vals,ro){return `<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px">${LABEL_UMUR.map((l,i)=>`<div class="f"><label>${l}</label><input name="jatah_${i}" type="number" step="1" min="0" max="1000" value="${vals&&vals[i]!=null?vals[i]:''}" placeholder="gram/ekor/hari" ${ro?'disabled class="ro"':''}></div>`).join('')}</div>`;}
+/* Jatah yang ditetapkan dibanding pakan yang benar-benar diberikan.
+   Selama ini anak kandang bisa mengetik angka berapa pun saat mencatat
+   pemberian, dan kalau tiap hari diberi lebih banyak daripada jatah, tidak
+   ada yang memberitahu pemilik. Kartu ini yang memberitahu — dan sekaligus
+   menaikkan jatahnya sekali tekan, supaya kebutuhan, stok, dan proyeksi HPP
+   ikut benar. Muncul hanya kalau selisihnya 5% ke atas dan sudah ada minimal
+   3 hari catatan; di bawah itu belum bisa dibedakan dari pembulatan biasa. */
+function kartuJatahKurang(){
+ if(!['OWNER','MANAGER'].includes(state.user.role))return '';
+ const s=calc.jatahVsNyata();if(!s)return '';
+ const p=Math.round(s.pct);if(Math.abs(p)<5)return '';
+ const kurang=p>0,baru=calc.jatahDisesuaikan(),kini=(DB.cycle.jatah&&DB.cycle.jatah.length?DB.cycle.jatah:MASTER.pakemPakan)||[];
+ return `<div class="card"><div class="card-h"><h3>${kurang?'Jatah pakan kemungkinan kurang':'Jatah pakan kemungkinan kelebihan'}</h3>${badge(kurang?'warn':'neutral',(p>0?'+':'')+p+'%')}</div>
+  <p style="color:var(--muted);margin:0 0 12px;line-height:1.55">Dari ${s.n} hari terakhir yang ada catatannya, pakan yang diberikan <b>${num(s.nyata,1)} kg</b> sedangkan jatahnya <b>${num(s.jatah,1)} kg</b>. ${kurang
+   ?'Bebeknya makan lebih banyak daripada yang ditetapkan, jadi jatahnya yang perlu dinaikkan — bukan anak kandangnya yang salah mencatat.'
+   :'Pemberiannya di bawah jatah. Entah jatahnya kebesaran, atau ada pemberian yang belum dicatat. Periksa dulu catatannya sebelum jatahnya diturunkan.'}</p>
+  ${baru?`<div class="kv" style="background:rgba(255,255,255,.05);padding:12px;border-radius:12px;grid-template-columns:1fr auto auto;margin-bottom:12px"><span style="color:var(--dim)"></span><b style="color:var(--dim);font-weight:600;font-size:12px">SEKARANG</b><b style="color:var(--dim);font-weight:600;font-size:12px">USUL</b>${LABEL_UMUR.map((l,i)=>`<span>${l}</span><b class="num">${kini[i]!=null?num(kini[i])+' g':'—'}</b><b class="num">${num(baru[i])} g</b>`).join('')}</div>`:''}
+  <button class="btn primary sm" data-act="modal" data-m="jatah-sesuai">Sesuaikan jatah batch ini</button>
+  <small style="display:block;margin-top:10px;color:var(--dim)">Hanya mengubah jatah batch ${DB.cycle.code}; pakem farm tidak ikut berubah. Tercatat di audit trail.</small></div>`;}
 function bacaJatah(v){const g=[0,1,2,3,4].map(i=>v['jatah_'+i]);return g.every(x=>x!==undefined&&String(x).trim()!=='')?g.map(Number):null;}
 function perluTimbang(x){const j=+MASTER.jadwalTimbangHari||0;if(!j)return false;return x.hariSejakTimbang==null?x.umur>=j:x.hariSejakTimbang>=j;}
 /* Pakan hari ini PER KANDANG: jatah sesuai umur x bebek hidup kandang itu, dibagi pagi & sore. */
@@ -1160,7 +1179,7 @@ function kartuCampuran(){
    </tbody></table></div>`:emptyState('Belum pernah mencampur','Tekan Campur Pakan untuk mencatat pencampuran pertama.',can('masterData')?`<button class="btn primary" data-act="modal" data-m="campur">${ic('feed',14)} Campur Pakan</button>`:'')}
  </div>`;}
 function pgPakan(){const fd=calc.feedDiff();const tab=state.tab||'riwayat';const purchased=calc.feedPurchased();
- return pageHead('Pakan','Stok pakan dihitung dari transaksi: pembelian − pemakaian ± penyesuaian. Selisih dengan opname fisik selalu ditampilkan.',`${state.user.role!=='ANAK_KANDANG'?`<button class="btn" data-act="modal" data-m="opname">${ic('scale',14)} Stock Opname</button>`:''}${['OWNER','MANAGER'].includes(state.user.role)&&DB.cycle?`<button class="btn" data-act="modal" data-m="feed-use">${ic('feed',14)} Catat Pakan Keluar</button>`:''}${can('masterData')?`<button class="btn primary" data-act="modal" data-m="campur">${ic('feed',14)} Campur Pakan</button>`:''}${can('inputPurchase')||can('masterData')?`<button class="btn" data-act="go" data-page="stok">${ic('box',14)} Beli pakan di Gudang ${ic('arrow',12)}</button>`:''}`)+kartuPakanHarian()+kartuCampuran()+kartuHargaJenis()+
+ return pageHead('Pakan','Stok pakan dihitung dari transaksi: pembelian − pemakaian ± penyesuaian. Selisih dengan opname fisik selalu ditampilkan.',`${state.user.role!=='ANAK_KANDANG'?`<button class="btn" data-act="modal" data-m="opname">${ic('scale',14)} Stock Opname</button>`:''}${['OWNER','MANAGER'].includes(state.user.role)&&DB.cycle?`<button class="btn" data-act="modal" data-m="feed-use">${ic('feed',14)} Catat Pakan Keluar</button>`:''}${can('masterData')?`<button class="btn primary" data-act="modal" data-m="campur">${ic('feed',14)} Campur Pakan</button>`:''}${can('inputPurchase')||can('masterData')?`<button class="btn" data-act="go" data-page="stok">${ic('box',14)} Beli pakan di Gudang ${ic('arrow',12)}</button>`:''}`)+kartuPakanHarian()+kartuJatahKurang()+kartuCampuran()+kartuHargaJenis()+
  `<div class="grid g-kpi" style="margin-bottom:14px">${(()=>{const sa=calc.stokAwalSiklus();return kpi('Stok Awal Siklus',sa==null?'\u2014':num(sa),sa==null?'':'kg',sa==null?'belum ada siklus aktif':(sa>0?'sisa gudang sebelum DOD '+fmtDate(DB.cycle.dodDate):'tidak ada sisa gudang sebelum DOD'),'','box','','stok');})()}${kpi('Pembelian',num(purchased),'kg',`${DB.feedPurchases.filter(p=>p.status==='APPROVED').length} transaksi disetujui`,'','truck')}${kpi('Pemakaian',num(calc.feedTotal()),'kg',`Rata-rata ${num(calc.feedAvg7(),0)} kg/hari (7 hari)`,'','feed')}${kpi('Penyesuaian',num(calc.feedAdjusted()),'kg',DB.feedAdjust.length?'Disetujui':'Belum ada','','pen')}${kpi('Stok Teoritis',num(calc.feedStockTheory()),'kg',`Cukup ${num(calc.feedDaysLeft(),0)} hari`,calc.stokKritis()?'down':'up','box','gold')}${fd?kpi('Stok Fisik (Opname)',num(fd.op.physical),'kg',`Selisih ${num(fd.diff)} kg · ${fmtDate(fd.op.date)}`,Math.abs(fd.diff)>=10?'warn':'up','scale',Math.abs(fd.diff)>=10?'red':''):''}</div>
  ${(()=>{const c=calc.feedCatatan7();return c.dari>0&&!c.lengkap?`<div class="alert warn" style="margin-bottom:14px">${ic('alert',18)}<div><b>Pencatatan pakan belum lengkap \u2014 baru ${c.dicatat} dari ${c.dari} hari terakhir</b>
   Rata-rata 7 hari di bawah dihitung dari ${c.dicatat} hari yang ada catatannya saja, bukan dibagi ${c.dari}. ${c.kosong} hari tanpa catatan TIDAK dihitung sebagai nol \u2014 kalau dihitung nol, angkanya akan terlihat lebih bagus dari kenyataan.

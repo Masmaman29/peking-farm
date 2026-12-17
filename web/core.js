@@ -290,6 +290,41 @@ const calc = {
     const g=+j[umur<=7?0:umur<=14?1:umur<=21?2:umur<=28?3:4];
     return Number.isFinite(g)&&g>0?g:null;},
   jatahKhususBatch(){return !!(DB.cycle&&DB.cycle.jatah&&DB.cycle.jatah.length);},
+  /* Jatah yang ditetapkan dibanding pakan yang BENAR-BENAR diberikan.
+     Gunanya menjawab satu pertanyaan yang selama ini tidak terjawab: apakah
+     jatahnya memang pas, atau anak kandang diam-diam menambah tiap hari
+     karena bebeknya masih kurang.
+
+     Hari ini tidak ikut dihitung — pemberian sore biasanya belum tercatat,
+     jadi hari berjalan selalu terlihat kurang. Hari tanpa catatan sama sekali
+     dilewati, bukan dihitung nol: pencatatan yang bolong bukan bukti pakan
+     tidak diberikan. Populasi dipakai yang awal hari, jadi kalau ada yang
+     mati siang harinya kebutuhan sedikit berlebih — sengaja, supaya kartunya
+     tidak gampang menyala tanpa alasan. */
+  jatahVsNyata(n=7){
+    if(!DB.cycle)return null;
+    const hariIni=calc.day(); if(hariIni<3)return null;
+    const hari=[];
+    for(let d=hariIni-1;d>=1&&hari.length<n;d--){
+      const nyata=(DB.feedRecords||[]).filter(r=>dayOf(r.date)===d).reduce((s,r)=>s+calc.feedVal(r),0);
+      if(!(nyata>0))continue;
+      const g=calc.jatahGram(d); if(g==null)continue;
+      const pop=calc.population(null,dateOfDay(d));
+      if(!(pop>0))continue;
+      hari.push({hari:d,nyata,jatah:pop*g/1000});
+    }
+    if(hari.length<3)return null;
+    const nyata=hari.reduce((s,x)=>s+x.nyata,0), jatah=hari.reduce((s,x)=>s+x.jatah,0);
+    if(!(jatah>0))return null;
+    return {n:hari.length,nyata,jatah,pct:(nyata-jatah)/jatah*100};},
+  /* Jatah sekarang, dinaikkan sebesar selisihnya — angka awal untuk form
+     penyesuaian. Dibulatkan ke gram penuh; anak kandang menimbang dengan
+     timbangan kandang, bukan timbangan apotek. */
+  jatahDisesuaikan(){
+    const s=calc.jatahVsNyata(); if(!s)return null;
+    const j=(DB.cycle&&DB.cycle.jatah&&DB.cycle.jatah.length?DB.cycle.jatah:MASTER.pakemPakan)||[];
+    if(j.length<5)return null;
+    return j.map(g=>Math.max(1,Math.round(+g*(1+s.pct/100))));},
   /* Kebutuhan pakan dari besok sampai hari target, dihitung hari per hari:
      perkiraan bebek yang masih hidup x jatah gram menurut umurnya hari itu.
      DIPERBAIKI: dulu memakai calc.feedAvg7(), rata-rata pemakaian 7 hari.
