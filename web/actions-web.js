@@ -68,7 +68,12 @@ function jepretFoto(){
   simpanFoto(id,b,'kamera');tutupKamera();renderJagaIsian();
  },'image/jpeg',0.82);}
 function hapusFoto(){Object.keys(state.foto||{}).forEach(k=>{const f=state.foto[k];if(f&&f.url)URL.revokeObjectURL(f.url);});state.foto={};}
-const needPhoto=form=>{if(MASTER.fotoWajib&&!fileOf(form)){toast('Foto bukti wajib dilampirkan.','err');const u=form.querySelector('.upload');if(u)u.style.borderColor='var(--danger)';return false;}return true;};
+/* Wajib atau tidaknya dibaca dari kolom fotonya sendiri (data-foto), karena
+   sejak 18 Des 2026 tiap kegiatan punya saklarnya masing-masing. Form tanpa
+   kolom foto ikut aturan lama. */
+const needPhoto=form=>{const kol=form.querySelector('[data-foto]');
+ const wajib=kol?fotoWajibUntuk(kol.getAttribute('data-foto')):!!MASTER.fotoWajib;
+ if(wajib&&!fileOf(form)){toast('Foto bukti wajib dilampirkan.','err');const u=form.querySelector('.upload');if(u)u.style.borderColor='var(--danger)';return false;}return true;};
 
 async function login(phone,password){
   state.busy=true;render();
@@ -361,6 +366,12 @@ document.addEventListener('submit',async e=>{e.preventDefault();const f=e.target
   case 'submit-expense':{if(!needPhoto(f))return;const r=await act('EXPENSE',{cat:v.cat,amount:+v.amount,vendor:v.vendor,ref:v.ref},file);if(r){closeModal();toast(r.pending?'Biaya dicatat, menunggu approval.':'Biaya dicatat.');render();}break;}
   case 'submit-opname':{if(!needPhoto(f))return;const r=await act('OPNAME',{physical:+v.physical,note:v.note},file);if(r){closeModal();toast(Math.abs(r.diff)>=MASTER.batasSelisihKg?`Opname tersimpan. Selisih ${num(r.diff)} kg — PERLU VERIFIKASI.`:'Opname tersimpan, stok sesuai.',Math.abs(r.diff)>=MASTER.batasSelisihKg?'warn':'ok');render();}break;}
   case 'submit-adjust':{const r=await act('STOCK_ADJUST',{qty:+v.qty,reason:v.reason});if(r){closeModal();toast('Penyesuaian disetujui dan dicatat.');render();}break;}
+  /* Dibaca dari kotak centangnya langsung, bukan dari v: kotak yang tidak
+     dicentang tidak ikut terkirim di FormData, sehingga "dimatikan" akan
+     terbaca sebagai "tidak diubah". */
+  case 'submit-foto-wajib':{const on=n=>!!(f.querySelector(`[name="${n}"]`)||{}).checked;
+   const r=await act('CONFIG_SAVE',{fotoWajibPakan:on('fotoWajibPakan'),fotoWajibKematian:on('fotoWajibKematian'),fotoWajibTimbang:on('fotoWajibTimbang')});
+   if(r){toast('Kebijakan foto bukti disimpan.');render();}break;}
   case 'submit-pakem':{const j=bacaJatah(v);if(!j){toast('Isi kelima jatah gramnya.','err');return;}const r=await act('CONFIG_SAVE',{pakemPakan:j});if(r){toast('Pakem jatah pakan disimpan. Kebutuhan tiap kandang dihitung ulang.');render();}break;}
   case 'submit-cycle-target':{const bobot=+v.bobot||0,hari=+v.days||0;if(!(bobot>0)||!(hari>0)){toast('Isi target bobot dan hari panen.','err');return;}
    const jt=bacaJatah(v);const lama=DB.cycle.jatah||MASTER.pakemPakan||[];

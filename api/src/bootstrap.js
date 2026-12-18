@@ -349,7 +349,10 @@ export async function buildBootstrap(user, batchCode) {
       hargaPakanJenis: hargaJenis.map(h => ({ jenis: h.jenis, harga: fin ? +h.harga_kg : null, kg: +h.kg_dibeli })),
 
       targetMortalitasPct: +cfg.target_mortalitas_pct,
-      minStokPakanHari: +cfg.min_stok_pakan_hari, fotoWajib: !!cfg.foto_wajib, jamKerja: [cfg.jam_kerja.mulai, cfg.jam_kerja.selesai],
+      minStokPakanHari: +cfg.min_stok_pakan_hari, fotoWajib: !!cfg.foto_wajib,
+      fotoWajibPakan: cfg.foto_wajib_pakan == null ? !!cfg.foto_wajib : !!cfg.foto_wajib_pakan,
+      fotoWajibKematian: cfg.foto_wajib_kematian == null ? !!cfg.foto_wajib : !!cfg.foto_wajib_kematian,
+      fotoWajibTimbang: cfg.foto_wajib_timbang == null ? !!cfg.foto_wajib : !!cfg.foto_wajib_timbang, jamKerja: [cfg.jam_kerja.mulai, cfg.jam_kerja.selesai],
       kontakWhatsapp: cfg.kontak_whatsapp || '', kontakEmail: cfg.kontak_email || '',
       kontakAlamat: cfg.kontak_alamat || '', kontakJam: cfg.kontak_jam || '',
       batasMortalitasHarian: +cfg.batas_mortalitas_harian, batasPakanPct: +cfg.batas_deviasi_pakan_pct, batasSelisihKg: +cfg.batas_selisih_opname_kg,

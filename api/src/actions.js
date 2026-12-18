@@ -132,7 +132,18 @@ async function saveAttachment(c, file, entity_type, entity_id, kind, user) {
   }
   return url;
 }
-const requirePhoto = async (c, file) => { const cfg = await config(c); if (cfg.foto_wajib && !file) throw new ActionError('Foto bukti wajib dilampirkan.'); };
+/* Foto wajib dipecah per kegiatan sejak migrasi 033: pakan dimatikan karena
+   tangan anak kandang kotor oleh pakan basah dan foto ember tidak
+   membuktikan beratnya; kematian dan timbang tetap, karena di situ fotonya
+   benar-benar jadi bukti. Kegiatan yang tidak disebut (nota, biaya, opname,
+   panen) memakai foto_wajib yang lama. */
+const requirePhoto = async (c, file, kegiatan) => {
+  if (file) return;
+  const cfg = await config(c);
+  const khusus = kegiatan ? cfg['foto_wajib_' + kegiatan] : undefined;
+  const wajib = khusus === undefined || khusus === null ? cfg.foto_wajib : khusus;
+  if (wajib) throw new ActionError('Foto bukti wajib dilampirkan.');
+};
 async function approvalRow(c, entity_type, entity_id, user, role = 'MANAGER') {
   const r = await c.query(`INSERT INTO approval(entity_type,entity_id,required_role,requested_by) VALUES ($1,$2,$3,$4) RETURNING id`, [entity_type, entity_id, role, user.id]);
   return r.rows[0].id;
@@ -146,7 +157,7 @@ export const ACTIONS = {
   async FEED_USAGE(c, p, user, file) {
     need(user, ['OWNER', 'MANAGER', 'ANAK_KANDANG']);
     const v = z.object({ kg: z.number().positive().max(2000), barn: z.string(), feedType: z.string().optional(), sesi: z.enum(['PAGI', 'SORE']).optional() }).parse(p);
-    await requirePhoto(c, file);
+    await requirePhoto(c, file, 'pakan');
     const b = await barnId(c, v.barn, user); const cy = await cycleOfBarn(c, b, v.barn);
     const feed = (await c.query(`SELECT id FROM feed WHERE type=$1 LIMIT 1`, [v.feedType || 'GROWER'])).rows[0] || (await c.query('SELECT id FROM feed LIMIT 1')).rows[0];
     // Sesi tidak dipilih: ditentukan dari jam input (sebelum 12.00 WIB = pagi).
@@ -196,7 +207,7 @@ export const ACTIONS = {
        Default MATI supaya pemanggil lama tetap jalan apa adanya. */
     const v = z.object({ qty: z.number().int().positive().max(500), barn: z.string(), cause: z.string().min(1),
       kind: z.enum(['MATI', 'AFKIR']).optional(), note: z.string().optional() }).parse(p);
-    await requirePhoto(c, file);
+    await requirePhoto(c, file, 'kematian');
     const kind = v.kind || 'MATI';
     const b = await barnId(c, v.barn, user); const cy = await cycleOfBarn(c, b, v.barn);
     const pop = (await c.query('SELECT population FROM v_population WHERE cycle_id=$1 AND barn_id=$2', [cy.id, b])).rows[0]?.population || 0;
@@ -240,7 +251,7 @@ export const ACTIONS = {
     const n = v.berat ? v.berat.length : v.n;
     const total = v.berat ? Math.round(v.berat.reduce((a, x) => a + x, 0) * 1000) / 1000 : v.total;
     const rata = total / n;
-    await requirePhoto(c, file);
+    await requirePhoto(c, file, 'timbang');
     const b = await barnId(c, v.barn, user); const cy = await cycleOfBarn(c, b, v.barn);
 
     /* Penjaga. Semua ambangnya dibandingkan dengan timbangan TERAKHIR kandang
@@ -1353,6 +1364,20 @@ export const ACTIONS = {
       // Angka bawaan harus tetap ditulis walau nilainya sama, supaya tercatat
       // sebagai milik pemilik farm dan label BAWAAN hilang.
       if (Number(old) !== val || !row?.updated_by) {
+        await c.query(`UPDATE master_config SET value=$1::jsonb, updated_by=$2, updated_at=now() WHERE key=$3`, [JSON.stringify(val), user.id, key]);
+        changes.push(`${key}: ${old} → ${val}`);
+      }
+    }
+
+    /* Foto wajib per kegiatan (migrasi 033). Dipisah dari daftar angka di
+       atas karena nilainya boolean, dan false adalah nilai yang sah — bukan
+       "belum diisi". */
+    const saklarFoto = { fotoWajibPakan: 'foto_wajib_pakan', fotoWajibKematian: 'foto_wajib_kematian', fotoWajibTimbang: 'foto_wajib_timbang' };
+    for (const [k, key] of Object.entries(saklarFoto)) if (p[k] !== undefined) {
+      const val = z.boolean().parse(p[k] === true || p[k] === 'true' || p[k] === 1 || p[k] === '1');
+      const row = (await c.query('SELECT value, updated_by FROM master_config WHERE key=$1', [key])).rows[0];
+      const old = row?.value;
+      if (old !== val || !row?.updated_by) {
         await c.query(`UPDATE master_config SET value=$1::jsonb, updated_by=$2, updated_at=now() WHERE key=$3`, [JSON.stringify(val), user.id, key]);
         changes.push(`${key}: ${old} → ${val}`);
       }

@@ -12,8 +12,13 @@ function akHome(){const u=state.user;const b=u.barn;const today=calc.day();const
  <div class="alert info">${ic('lock',16)}<div><b>Data terkunci setelah disimpan</b>Salah input? Ajukan koreksi di menu Riwayat. Manager akan menyetujui.</div></div>`;}
 function akInputMenu(){return `<h2 style="font-size:20px">Mau input apa?</h2><div class="tile-grid"><button class="tile" data-act="go" data-page="ak-pakan"><span class="ic">${ic('feed',20)}</span>Input Pakan</button><button class="tile red" data-act="go" data-page="ak-mati"><span class="ic">${ic('skull',20)}</span>Input Kematian</button><button class="tile gold" data-act="go" data-page="ak-timbang"><span class="ic">${ic('scale',20)}</span>Timbang</button><button class="tile" data-act="go" data-page="ak-kondisi"><span class="ic">${ic('barn',20)}</span>Kondisi Kandang</button><button class="tile" data-act="go" data-page="ak-sehat"><span class="ic">${ic('heart',20)}</span>Kesehatan</button></div>`;}
 function akSuccess(){const s=state.akSuccess;return `<div class="success-screen"><div class="chk">${ic('check',40)}</div><h2>Data berhasil dicatat.</h2><p style="color:var(--muted)">${s.text}</p><div class="kv" style="text-align:left;background:rgba(255,255,255,.05);padding:12px;border-radius:12px"><span>Waktu</span><b class="num">${fmtDT(s.date)}</b><span>Oleh</span><b>${state.user.name}</b><span>Bukti</span><b>${s.photo||'—'}</b><span>Lokasi</span><b>${MASTER.gpsDicatat?'tercatat':'—'}</b><span>Status</span><b>${stBadge('RECORDED')}</b></div><button class="btn primary lg" data-act="go" data-page="ak-home">Kembali ke Home</button><button class="btn lg" data-act="go" data-page="${s.again}">Input lagi</button></div>`;}
-function photoField(id){const f=state.foto&&state.foto[id];
- return `<div class="f" data-foto="${id}"><label>Foto bukti ${MASTER.fotoWajib?'<span style="color:#F29390">*wajib</span>':''}</label>`+
+/* Wajib atau tidaknya foto berbeda per kegiatan sejak 18 Des 2026 — lihat
+   migrasi 033. Form yang tidak terdaftar di sini ikut foto_wajib yang lama. */
+function fotoWajibUntuk(id){
+ const peta={feed:'fotoWajibPakan',mort:'fotoWajibKematian',weigh:'fotoWajibTimbang',w:'fotoWajibTimbang'};
+ const k=peta[id]; return k&&MASTER[k]!==undefined?!!MASTER[k]:!!MASTER.fotoWajib;}
+function photoField(id){const f=state.foto&&state.foto[id];const wajib=fotoWajibUntuk(id);
+ return `<div class="f" data-foto="${id}"><label>Foto bukti ${wajib?'<span style="color:#F29390">*wajib</span>':'<span style="color:var(--dim);font-weight:600">— boleh dikosongkan</span>'}</label>`+
  (f?`<div class="upload has" id="up-${id}" style="display:flex;align-items:center;gap:12px;text-align:left;cursor:default">
    <img src="${f.url}" alt="Foto bukti yang dilampirkan" style="width:60px;height:60px;object-fit:cover;border-radius:10px;flex:none">
    <div style="flex:1;min-width:0"><b style="display:block;font-size:13.5px">Foto siap</b><small>${f.source==='kamera'?'Dari kamera · '+f.jam:'Dari galeri · waktunya diperiksa saat disimpan'}</small></div>
