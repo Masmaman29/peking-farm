@@ -15,7 +15,15 @@ function akSuccess(){const s=state.akSuccess;return `<div class="success-screen"
 /* Wajib atau tidaknya foto berbeda per kegiatan sejak 18 Des 2026 — lihat
    migrasi 033. Form yang tidak terdaftar di sini ikut foto_wajib yang lama. */
 function fotoWajibUntuk(id){
- const peta={feed:'fotoWajibPakan',mort:'fotoWajibKematian',weigh:'fotoWajibTimbang',w:'fotoWajibTimbang'};
+ /* Tiap kegiatan punya dua kolom foto dengan nama berbeda: satu di layar HP
+    anak kandang, satu di modal layar PC. Dua-duanya harus terdaftar — kalau
+    satu terlewat, dia jatuh ke aturan lama dan tetap menuntut foto.
+      pakan     : feed (HP), fu (modal Catat Pakan Keluar)
+      kematian  : mort (HP), m  (modal Catat Kematian)
+      timbang   : weigh (HP), w (modal Input Timbang) */
+ const peta={feed:'fotoWajibPakan',fu:'fotoWajibPakan',
+             mort:'fotoWajibKematian',m:'fotoWajibKematian',
+             weigh:'fotoWajibTimbang',w:'fotoWajibTimbang'};
  const k=peta[id]; return k&&MASTER[k]!==undefined?!!MASTER[k]:!!MASTER.fotoWajib;}
 function photoField(id){const f=state.foto&&state.foto[id];const wajib=fotoWajibUntuk(id);
  return `<div class="f" data-foto="${id}"><label>Foto bukti ${wajib?'<span style="color:#F29390">*wajib</span>':'<span style="color:var(--dim);font-weight:600">— boleh dikosongkan</span>'}</label>`+
