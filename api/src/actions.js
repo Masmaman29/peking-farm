@@ -156,12 +156,52 @@ export const ACTIONS = {
   /* ---------------- INPUT OPERASIONAL ---------------- */
   async FEED_USAGE(c, p, user, file) {
     need(user, ['OWNER', 'MANAGER', 'ANAK_KANDANG']);
-    const v = z.object({ kg: z.number().positive().max(2000), barn: z.string(), feedType: z.string().optional(), sesi: z.enum(['PAGI', 'SORE']).optional() }).parse(p);
+    const v = z.object({ kg: z.number().positive().max(2000), barn: z.string(), feedType: z.string().optional(),
+      sesi: z.enum(['PAGI', 'SORE']).optional(),
+      tanggal: z.string().trim().optional(), alasanMundur: z.string().trim().max(300).optional() }).parse(p);
     await requirePhoto(c, file, 'pakan');
     const b = await barnId(c, v.barn, user); const cy = await cycleOfBarn(c, b, v.barn);
     const feed = (await c.query(`SELECT id FROM feed WHERE type=$1 LIMIT 1`, [v.feedType || 'GROWER'])).rows[0] || (await c.query('SELECT id FROM feed LIMIT 1')).rows[0];
     // Sesi tidak dipilih: ditentukan dari jam input (sebelum 12.00 WIB = pagi).
     const sesi = v.sesi || (+new Date().toLocaleString('en-GB', { timeZone: 'Asia/Jakarta', hour: '2-digit', hour12: false }) < 12 ? 'PAGI' : 'SORE');
+
+    /* MENGISI HARI YANG TERLEWAT.
+       Lembar pakan menampilkan H1 sampai panen, jadi hari yang belum dicatat
+       kelihatan — dan harus bisa diisi. Aturannya bukan aturan baru: batas
+       mundur yang sama dengan nota pembelian (fn_batas_backdate, bawaan 7
+       hari), lewat batas wajib beralasan dan menunggu persetujuan OWNER.
+       Dihitung di database supaya backend, trigger, dan layar memakai satu
+       rumus — selisih hari kalender menurut zona waktu farm, bukan jam.
+
+       Yang TIDAK dibuka: mengubah angka yang sudah ada. Kalau hari dan sesi
+       itu sudah punya catatan, pengisian ditolak dan diarahkan ke pengajuan
+       koreksi. Mengisi hari kosong memperbaiki kelalaian; mengubah angka
+       yang sudah tercatat bisa menutupi sesuatu. */
+    const batas = +(await c.query('SELECT fn_batas_backdate() AS n')).rows[0].n;
+    let occurred = null, mundur = 0;
+    if (v.tanggal) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(v.tanggal)) throw new ActionError('Tanggal pemberian pakan tidak terbaca.');
+      const h = await c.query(
+        `SELECT ($1::date + TIME '07:00') AT TIME ZONE fn_zona_waktu() AS saat,
+                fn_hari_mundur(($1::date + TIME '07:00') AT TIME ZONE fn_zona_waktu()) AS mundur,
+                ($1::date > (now() AT TIME ZONE fn_zona_waktu())::date) AS depan`, [v.tanggal]);
+      if (!h.rows[0]) throw new ActionError('Tanggal pemberian pakan tidak terbaca.');
+      if (h.rows[0].depan) throw new ActionError('Tanggal pemberian pakan tidak boleh di masa depan.');
+      occurred = h.rows[0].saat; mundur = +h.rows[0].mundur;
+      if (mundur > 0) {
+        const sudah = await c.query(
+          `SELECT id FROM feed_transaction
+            WHERE barn_id=$1 AND type='USAGE' AND sesi=$2 AND deleted_at IS NULL
+              AND status <> 'SUPERSEDED'
+              AND (occurred_at AT TIME ZONE fn_zona_waktu())::date = $3::date LIMIT 1`,
+          [b, sesi, v.tanggal]);
+        if (sudah.rows.length) throw new ActionError(
+          `Pemberian ${sesi === 'PAGI' ? 'pagi' : 'sore'} tanggal ${v.tanggal} sudah ada catatannya. Untuk mengubah angkanya, ajukan koreksi — mengisi hari kosong dan mengubah angka yang sudah tercatat itu dua hal berbeda.`);
+      }
+    }
+    const koreksi = mundur > batas;
+    if (koreksi && (!v.alasanMundur || v.alasanMundur.length < 5))
+      throw new ActionError(`Catatan ini mundur ${mundur} hari (batas ${batas} hari), jadi masuk sebagai koreksi. Tulis alasannya, dan nanti harus disetujui Owner.`);
     /* BAHAN YANG DICAMPUR SAAT PEMBERIAN.
        Di kandang Abdur nasi aking tidak ikut diaduk ke campuran kering; dia
        baru dicampur saat pakan mau diberikan, karena dibasahi air. Jadi angka
@@ -190,15 +230,29 @@ export const ACTIONS = {
         .map(i => `${i.name} butuh ${i.butuh} ${i.unit}, ada ${Number(i.stok)} ${i.unit}`).join('; ')
         + '. Pakan yang diberikan jadi beda dari resep, dan FCR-nya tidak bisa dipakai.');
     const totalKg = Math.round((v.kg + tambahan.reduce((s, i) => s + i.butuh, 0)) * 1000) / 1000;
-    const r = await c.query(`INSERT INTO feed_transaction(cycle_id,barn_id,feed_id,type,qty_kg,occurred_at,created_by,sesi) VALUES ($1,$2,$3,'USAGE',$4,now(),$5,$6) RETURNING id`, [cy.id, b, feed.id, -totalKg, user.id, sesi]);
+    const r = await c.query(`INSERT INTO feed_transaction(cycle_id,barn_id,feed_id,type,qty_kg,occurred_at,created_by,sesi,status,locked,backdate_reason)
+      VALUES ($1,$2,$3,'USAGE',$4,COALESCE($6,now()),$5,$7,$8,$9,$10) RETURNING id`,
+      [cy.id, b, feed.id, -totalKg, user.id, occurred, sesi,
+       koreksi ? 'PENDING' : 'APPROVED', !koreksi, koreksi ? v.alasanMundur : null]);
+    if (koreksi) {
+      await approvalRow(c, 'feed_transaction', r.rows[0].id, user, 'OWNER');
+      await notify(c, ['OWNER'], 'approval_pending', `Koreksi catatan pakan mundur ${mundur} hari`,
+        `${totalKg} kg — Kandang ${v.barn}, tanggal ${v.tanggal}, alasan: ${v.alasanMundur}`, '/persetujuan');
+    }
+    /* Bahan campuran akhir dikurangi dari stok sekarang juga, juga untuk
+       catatan mundur yang masih menunggu persetujuan: akingnya memang sudah
+       habis dipakai hari itu, dan stok adalah barang fisik. Yang ditahan
+       persetujuan adalah apakah kilogramnya ikut dihitung di FCR dan HPP,
+       bukan apakah barangnya sudah keluar gudang. */
     for (const i of tambahan)
       await c.query(`INSERT INTO inventory_tx(inventory_id,type,qty,ref_type,ref_id,note,occurred_at,created_by)
-        VALUES ($1,'OUT',$2,'feed_usage',$3,$4,now(),$5)`,
-        [i.inventory_id, -i.butuh, r.rows[0].id, `Campuran akhir untuk ${v.kg} kg pakan kering`, user.id]);
+        VALUES ($1,'OUT',$2,'feed_usage',$3,$4,COALESCE($6,now()),$5)`,
+        [i.inventory_id, -i.butuh, r.rows[0].id, `Campuran akhir untuk ${v.kg} kg pakan kering`, user.id, occurred]);
     const photo = await saveAttachment(c, file, 'feed_transaction', r.rows[0].id, 'pakan', user);
     const rinci = tambahan.length ? ` (kering ${v.kg} kg + ${tambahan.map(i => `${i.name} ${i.butuh} ${i.unit}`).join(', ')})` : '';
-    await audit(c, user.id, 'CREATE', 'feed_transaction', `Input pakan ${totalKg} kg${rinci} — Kandang ${v.barn}${photo ? ' — Bukti ' + photo : ''}`, r.rows[0].id);
-    return { id: r.rows[0].id, photo, sesi, totalKg, tambahan: tambahan.map(i => ({ nama: i.name, qty: i.butuh, unit: i.unit })) };
+    const kapan = v.tanggal ? ` — tanggal ${v.tanggal}${mundur > 0 ? ` (mundur ${mundur} hari${koreksi ? ', menunggu approval' : ''})` : ''}` : '';
+    await audit(c, user.id, 'CREATE', 'feed_transaction', `Input pakan ${totalKg} kg${rinci} — Kandang ${v.barn}${kapan}${photo ? ' — Bukti ' + photo : ''}`, r.rows[0].id);
+    return { id: r.rows[0].id, photo, sesi, totalKg, mundur, koreksi, tambahan: tambahan.map(i => ({ nama: i.name, qty: i.butuh, unit: i.unit })) };
   },
   async MORTALITY(c, p, user, file) {
     need(user, ['OWNER', 'MANAGER', 'ANAK_KANDANG']);

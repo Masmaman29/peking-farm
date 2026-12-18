@@ -185,7 +185,10 @@ document.addEventListener('click',e=>{
     render();break;}
   case 'ofilter':state.filters.os=d.v;render();break;
   case 'rep':state.filters.rep=d.v;render();break;
-  case 'modal':openModal(d.m,{type:d.type,id:d.id,product:d.product,kind:d.kind});break;
+  case 'modal':openModal(d.m,{type:d.type,id:d.id,product:d.product,kind:d.kind,hari:d.hari,barn:d.barn});break;
+  /* Lembar pakan satu kandang. Kandangnya ikut disimpan di state supaya
+     halaman bisa digambar ulang tanpa kehilangan kandang yang dibuka. */
+  case 'go-lembar':state.lembarBarn=d.barn;state.page='lembar';render();break;
   case 'modal-close':closeModal();break;
   /* Pilihan Mati / Afkir di form kematian. Nilainya disimpan di input
      tersembunyi bernama "kind" di dalam form yang sama. */
@@ -394,7 +397,17 @@ document.addEventListener('submit',async e=>{e.preventDefault();const f=e.target
    const r=await act('BIAYA_KANDANG',{barn:v.barn,cat:v.cat,amount:+v.amount,ket:v.ket||undefined},file);
    if(r){closeModal();toast(r.pending?'Biaya dicatat, menunggu persetujuan Owner.':'Biaya dicatat. Laba batch dihitung ulang.');render();}break;}
   case 'submit-cond':{const r=await act('BARN_CONDITION',{barn:v.barn,temp:+v.temp,hum:+v.hum,litter:v.litter,water:v.water,behavior:v.behavior,note:v.note||undefined});if(r){closeModal();toast('Kondisi kandang dicatat.');render();}break;}
-  case 'submit-feed-use':{if(!v.jenis){toast('Pilih jenis pakannya.','err');return;}if(!needPhoto(f))return;const r=await act('FEED_USAGE',{kg:+v.kg,barn:v.barn,feedType:v.jenis,sesi:v.sesi},file);if(r){closeModal();toast(`Pakan ${v.sesi==='PAGI'?'pagi':'sore'} ${num(+v.kg,1)} kg dicatat keluar ke ${barnName(v.barn)}.`);render();}break;}
+  case 'submit-feed-use':{if(!v.jenis){toast('Pilih jenis pakannya.','err');return;}if(!needPhoto(f))return;
+   /* tanggal hanya ikut terkirim kalau form dibuka dari Lembar Pakan untuk
+      hari tertentu; tanpa itu server memakai waktu sekarang seperti dulu. */
+   const muatan={kg:+v.kg,barn:v.barn,feedType:v.jenis,sesi:v.sesi,
+     ...(v.tanggal?{tanggal:v.tanggal}:{}),...(v.alasanMundur?{alasanMundur:v.alasanMundur}:{})};
+   const r=await act('FEED_USAGE',muatan,file);
+   if(r){closeModal();
+    toast(r.koreksi
+      ? `Catatan mundur ${r.mundur} hari diajukan sebagai koreksi — menunggu persetujuan Owner.`
+      : `Pakan ${v.sesi==='PAGI'?'pagi':'sore'} ${num(+v.kg,1)} kg dicatat keluar ke ${barnName(v.barn)}${r.mundur>0?` untuk ${v.tanggal}`:''}.`);
+    render();}break;}
   case 'submit-mort':{if(!needPhoto(f))return;const kind=v.kind==='AFKIR'?'AFKIR':'MATI';
     const r=await act('MORTALITY',{qty:+v.qty,barn:v.barn,cause:v.cause,kind},file);
     if(r){closeModal();toast(`${kind==='AFKIR'?'Afkir':'Kematian'} dicatat. Populasi diperbarui lewat transaksi.`);render();}break;}

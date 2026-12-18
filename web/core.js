@@ -24,9 +24,9 @@ let _id = 1000; const nid = p=>p+'-'+(++_id);
 
 /* ---------------- ROLES & PERMISSIONS ---------------- */
 const ROLES = {
-  OWNER:{label:'Owner',pages:['dashboard','siklus','populasi','pakan','pertumbuhan','kesehatan','keuangan','penjualan','stok','laporan','persetujuan','pengguna','pengaturan','audit','anomali'],approve:true,finance:true,manageUsers:true,masterData:true},
-  MANAGER:{label:'Manager',pages:['dashboard','siklus','populasi','pakan','pertumbuhan','kesehatan','penjualan','stok','laporan','persetujuan','audit','anomali'],approve:true,finance:false,manageUsers:false,masterData:false},
-  ADMIN:{label:'Admin',pages:['dashboard','siklus','populasi','pakan','pertumbuhan','kesehatan','keuangan','penjualan','stok','laporan','pengguna','pengaturan','audit'],approve:false,finance:true,manageUsers:true,masterData:true,inputSales:true,inputPurchase:true},
+  OWNER:{label:'Owner',pages:['dashboard','siklus','populasi','pakan','pertumbuhan','kesehatan','keuangan','penjualan','stok','laporan','persetujuan','pengguna','pengaturan','audit','anomali','lembar'],approve:true,finance:true,manageUsers:true,masterData:true},
+  MANAGER:{label:'Manager',pages:['dashboard','siklus','populasi','pakan','pertumbuhan','kesehatan','penjualan','stok','laporan','persetujuan','audit','anomali','lembar'],approve:true,finance:false,manageUsers:false,masterData:false},
+  ADMIN:{label:'Admin',pages:['dashboard','siklus','populasi','pakan','pertumbuhan','kesehatan','keuangan','penjualan','stok','laporan','pengguna','pengaturan','audit','lembar'],approve:false,finance:true,manageUsers:true,masterData:true,inputSales:true,inputPurchase:true},
   ANAK_KANDANG:{label:'Anak Kandang',pages:['ak-home','ak-input','ak-kandang','ak-riwayat'],approve:false,finance:false},
 };
 const can = (perm)=> !!(state.user && ROLES[state.user.role][perm]);
@@ -276,6 +276,46 @@ const calc = {
      satu tempat: batch yang baru dibuat bisa punya biaya DOD tapi populasi belum
      tercatat, dan Rp 0/ekor di situ menyesatkan. */
   modalPerEkor(b){return b&&b.hidup>0?b.total/b.hidup:null;},
+  /* LEMBAR PAKAN satu kandang: satu baris per hari, H1 sampai hari panen.
+     Gunanya bukan menampilkan yang sudah tercatat — itu sudah ada di
+     Riwayat. Gunanya menampilkan yang BELUM: hari tanpa catatan selama ini
+     tidak terlihat di layar mana pun, dan batch bisa jalan seminggu dengan
+     nol catatan tanpa ada yang sadar.
+
+     Kilogram dibaca lewat calc.feedVal, sama dengan Laporan Pakan dan
+     seluruh aplikasi, supaya koreksi yang sudah disetujui ikut terhitung
+     dan tidak ada dua versi untuk angka yang sama. */
+  lembarPakan(barn){
+    const c=DB.cycle; if(!c||!barn)return null;
+    const sampai=+c.targetDays||35, hariIni=calc.day();
+    const batas=+(MASTER.batasBackdateHari||7);
+    const rek=(DB.feedRecords||[]).filter(r=>r.barn===barn);
+    const baris=[];
+    for(let d=1;d<=sampai;d++){
+      const h=rek.filter(r=>dayOf(r.date)===d);
+      const persesi=s=>{const x=h.filter(r=>r.sesi===s);return x.length?x.reduce((t,r)=>t+calc.feedVal(r),0):null;};
+      const pagi=persesi('PAGI'),sore=persesi('SORE');
+      /* Catatan lama sebelum kolom sesi ada tidak dibuang: dijumlahkan ke
+         total supaya angkanya tetap cocok dengan Laporan. */
+      const lain=h.filter(r=>r.sesi!=='PAGI'&&r.sesi!=='SORE').reduce((t,r)=>t+calc.feedVal(r),0);
+      const mundur=hariIni-d;
+      baris.push({d,tgl:dateOfDay(d),jatah:calc.jatahGram(d),pagi,sore,lain,
+        total:(pagi||0)+(sore||0)+lain, ada:h.length>0,
+        jenis:[...new Set(h.map(r=>r.jenis).filter(Boolean))],
+        menunggu:h.some(r=>r.status==='PENDING'),
+        iniHari:d===hariIni, depan:d>hariIni,
+        lewat:d<hariIni&&!h.length, mundur, bolehLangsung:mundur<=batas});
+    }
+    const lalu=baris.filter(b=>!b.depan);
+    const perJenis={};
+    rek.forEach(r=>{const j=r.jenis||'Lainnya';perJenis[j]=(perJenis[j]||0)+calc.feedVal(r);});
+    const pop=calc.population(barn);
+    return {baris,batas,hariIni,sampai,perJenis,
+      terlewat:lalu.filter(b=>b.lewat).length,
+      terisi:lalu.filter(b=>b.ada).length, dinilai:lalu.length,
+      pagi:lalu.reduce((s,b)=>s+(b.pagi||0),0), sore:lalu.reduce((s,b)=>s+(b.sore||0),0),
+      total:lalu.reduce((s,b)=>s+b.total,0), pop,
+      perEkor:pop>0?lalu.reduce((s,b)=>s+b.total,0)/pop:null};},
   /* Pembelian pakan tingkat FARM — bukan biaya batch mana pun. Dipisahkan supaya
      tidak lagi tercampur ke modal batch. */
   pembelianPakanFarm(){return (DB.feedPurchases||[]).filter(p=>p.status==='APPROVED')
@@ -895,4 +935,4 @@ const barnName = b=>b==='ALL'?'Semua kandang':(DB.barns.find(x=>x.id===b)||{name
 const logAudit=()=>{}; // audit ditulis server
 
 /* ---------------- APP STATE ---------------- */
-const state={user:null,batch:null,lastPhone:null,page:'dashboard',busy:false,tab:null,range:'siklus',barn:'ALL',view:'login',sideOpen:false,notif:false,cycPop:false,timbangPerEkor:true,stokNonaktif:false,campurKg:200,binItem:'',loading:false,akSuccess:null,aiOpen:false,aiMsgs:[],filters:{},foto:{},kamera:null,gagal:null};
+const state={user:null,batch:null,lastPhone:null,page:'dashboard',busy:false,tab:null,range:'siklus',barn:'ALL',view:'login',sideOpen:false,notif:false,cycPop:false,timbangPerEkor:true,stokNonaktif:false,campurKg:200,binItem:'',lembarBarn:null,loading:false,akSuccess:null,aiOpen:false,aiMsgs:[],filters:{},foto:{},kamera:null,gagal:null};
