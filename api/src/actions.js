@@ -1107,6 +1107,87 @@ export const ACTIONS = {
     return { code: cy.code, dari: lama, ke: v.dodDate };
   },
 
+  /* Memperbaiki JUMLAH DOD yang salah ketik. Jendelanya sama sempitnya
+   * dengan ubah tanggal: hanya selagi batch belum punya catatan apa pun.
+   * Harga DOD tidak ikut — itu uang yang sudah keluar dan ada notanya.
+   * Lihat migrasi 035. */
+  async CYCLE_DOD_QTY(c, p, user) {
+    need(user, ['OWNER', 'MANAGER']);
+    const v = z.object({
+      code: z.string().min(1),
+      /* Bentuk sederhana: satu batch satu kandang. Bentuk panjang dipakai
+         kalau batch-nya dibagi ke beberapa kandang sejak awal. */
+      qty: z.number().int().positive().max(100000).optional(),
+      barns: z.array(z.object({ code: z.string().min(1), qty: z.number().int().positive().max(100000) })).optional(),
+      alasan: z.string().trim().min(5, 'Tulis alasannya, minimal 5 huruf.').max(300)
+    }).parse(p);
+
+    const cy = (await c.query(`SELECT * FROM cycle WHERE code=$1 AND status='ACTIVE'`, [v.code])).rows[0];
+    if (!cy) throw new ActionError('Batch tidak ditemukan atau sudah ditutup.');
+
+    /* Jendelanya ditutup oleh catatan apa pun yang angkanya sudah terlanjur
+       dihitung dari jumlah lama. Diperiksa satu per satu supaya pesannya
+       menyebut apa yang menghalangi. Kematian ikut menutup — begitu ada satu
+       ekor mati tercatat, persen mortalitas sudah dilaporkan dari jumlah lama. */
+    const ada = async (sql, args) => +(await c.query(sql, args)).rows[0].n > 0;
+    if (await ada(`SELECT COUNT(*) n FROM feed_transaction WHERE cycle_id=$1 AND deleted_at IS NULL`, [cy.id]))
+      throw new ActionError(`Batch ${cy.code} sudah punya catatan pakan, jadi jumlah DOD-nya terkunci. Jatah per ekor dan FCR sudah dihitung dari jumlah yang lama.`);
+    if (await ada(`SELECT COUNT(*) n FROM weight_record WHERE cycle_id=$1 AND deleted_at IS NULL`, [cy.id]))
+      throw new ActionError(`Batch ${cy.code} sudah pernah ditimbang, jadi jumlah DOD-nya terkunci.`);
+    if (await ada(`SELECT COUNT(*) n FROM population_tx WHERE cycle_id=$1 AND type <> 'DOD_IN'`, [cy.id]))
+      throw new ActionError(`Batch ${cy.code} sudah ada perubahan populasi — kematian, pindah kandang, atau panen. Jumlah DOD-nya terkunci.`);
+
+    /* Baris DOD yang ada sekarang. Satu baris per kandang. */
+    const baris = (await c.query(
+      `SELECT pt.id, pt.qty, pt.barn_id, b.code, b.name, b.capacity
+         FROM population_tx pt JOIN barn b ON b.id=pt.barn_id
+        WHERE pt.cycle_id=$1 AND pt.type='DOD_IN' ORDER BY b.code`, [cy.id])).rows;
+    if (!baris.length) throw new ActionError('Batch ini tidak punya catatan DOD masuk. Hubungi OWNER.');
+
+    /* Menyusun jumlah baru per kandang. Bentuk sederhana hanya boleh dipakai
+       kalau batch-nya memang satu kandang — kalau tidak, aplikasi tidak tahu
+       kandang mana yang dimaksud dan lebih baik menolak daripada menebak. */
+    let target;
+    if (v.barns && v.barns.length) {
+      target = new Map(v.barns.map(x => [x.code.toUpperCase(), x.qty]));
+      for (const k of target.keys())
+        if (!baris.some(r => r.code === k)) throw new ActionError(`Kandang ${k} bukan bagian dari batch ${cy.code}.`);
+      if (target.size !== baris.length)
+        throw new ActionError(`Batch ${cy.code} terisi di ${baris.length} kandang. Isi jumlah barunya untuk semuanya.`);
+    } else if (v.qty != null) {
+      if (baris.length > 1)
+        throw new ActionError(`Batch ${cy.code} terisi di ${baris.length} kandang (${baris.map(r => r.code).join(', ')}). Isi jumlah barunya per kandang.`);
+      target = new Map([[baris[0].code, v.qty]]);
+    } else {
+      throw new ActionError('Isi jumlah DOD yang benar.');
+    }
+
+    for (const r of baris) {
+      const baru = target.get(r.code);
+      if (baru > r.capacity) throw new ActionError(`${r.name} hanya muat ${r.capacity} ekor, diisi ${baru}.`);
+    }
+    const totalBaru = [...target.values()].reduce((a, x) => a + x, 0);
+    const totalLama = baris.reduce((a, r) => a + r.qty, 0);
+    if (totalBaru === totalLama && baris.every(r => target.get(r.code) === r.qty))
+      throw new ActionError('Jumlah DOD-nya sama dengan yang sudah tercatat.');
+
+    /* Penanda ini yang dibaca trigger pengunci di database. Lokal transaksi,
+       jadi mati sendiri begitu action ini selesai. */
+    await c.query(`SELECT set_config('pf.ubah_dod_qty', $1, true)`, [cy.id]);
+    await c.query(`UPDATE cycle SET dod_qty=$1, updated_by=$2, updated_at=now() WHERE id=$3`, [totalBaru, user.id, cy.id]);
+    for (const r of baris) {
+      const baru = target.get(r.code);
+      if (baru !== r.qty) await c.query(`UPDATE population_tx SET qty=$1 WHERE id=$2`, [baru, r.id]);
+    }
+    await c.query(`SELECT set_config('pf.ubah_dod_qty', '', true)`);
+
+    const rincian = baris.map(r => `${r.code} ${r.qty}→${target.get(r.code)}`).join(', ');
+    await audit(c, user.id, 'UPDATE', 'cycle',
+      `Jumlah DOD batch ${cy.code} diperbaiki — ${totalLama} → ${totalBaru} ekor (${rincian}). Alasan: ${v.alasan}`, cy.id,
+      { qty: totalLama }, { qty: totalBaru, rincian, alasan: v.alasan });
+    return { code: cy.code, dari: totalLama, ke: totalBaru };
+  },
+
   async CYCLE_CLOSE(c, p, user) {
     need(user, ['OWNER']);
     const v = z.object({ code: z.string().trim().optional(), barn: z.string().trim().optional(), note: z.string().trim().optional(), carryRemaining: z.boolean().optional() }).parse(p);

@@ -388,6 +388,14 @@ document.addEventListener('submit',async e=>{e.preventDefault();const f=e.target
   case 'submit-cycle-dod':{if(!v.dodDate){toast('Isi tanggal DOD yang benar.','err');return;}
    const r=await act('CYCLE_DOD_DATE',{code:DB.cycle.code,dodDate:v.dodDate});
    if(r){closeModal();toast(`Tanggal DOD batch ${r.code} diperbaiki: ${r.dari} → ${r.ke}.`);render();}break;}
+  case 'submit-cycle-dod-qty':{
+   /* Nama kotaknya q_<kode kandang>, jadi kandang mana yang berubah ikut
+      terbawa tanpa perlu menebak dari urutan. */
+   const bs=[...f.querySelectorAll('input[name^="q_"]')].map(el=>({code:el.name.slice(2),qty:+el.value}));
+   if(!bs.length||bs.some(x=>!(x.qty>0))){toast('Isi jumlah ekor yang benar untuk tiap kandang.','err');return;}
+   if(!v.alasan||v.alasan.trim().length<5){toast('Tulis alasannya, minimal 5 huruf.','err');return;}
+   const r=await act('CYCLE_DOD_QTY',{code:DB.cycle.code,barns:bs,alasan:v.alasan.trim()});
+   if(r){closeModal();toast(`Jumlah DOD batch ${r.code} diperbaiki: ${r.dari} \u2192 ${r.ke} ekor.`);render();}break;}
   case 'submit-panen':{const tb=bacaTimbangan();if(!tb.length){toast('Isi minimal satu timbangan: jumlah ekor dan beratnya.','err');return;}
    if(tb.some(t=>!(t.ekor>0)||!(t.kg>0))){toast('Ada baris timbangan yang belum lengkap. Isi ekor dan berat, atau hapus barisnya.','err');return;}
    if(!(+v.harga>0)){toast('Isi harga per kg.','err');return;}if(!needPhoto(f))return;
