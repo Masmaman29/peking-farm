@@ -1537,6 +1537,15 @@ function pgPengaturan(){if(!can('masterData'))return denied();const tab=state.ta
    <div class="f"><label>Email <span style="color:var(--dim);font-weight:400">(kosongkan kalau belum ada)</span></label><input name="kontakEmail" value="${MASTER.kontakEmail||''}" placeholder="halo@contoh.com"></div>
    <button class="btn primary" type="submit">Simpan Kontak</button>
   </form></div>
+  ${state.user.role==='OWNER'?`<div class="card" style="border-color:${MASTER.modeEditBebas?'var(--bad)':'var(--line)'}"><div class="card-h"><h3>Mode Edit Bebas</h3>${MASTER.modeEditBebas?badge('bad','MENYALA'):badge('neutral','MATI')}</div>
+   <form class="form" data-act="submit-mode-bebas">
+    <label class="cek" style="display:flex;gap:10px;align-items:flex-start;padding:10px 0;border-bottom:1px solid var(--line)">
+     <input type="checkbox" name="modeEditBebas" ${MASTER.modeEditBebas?'checked':''} style="margin-top:3px;flex:none">
+     <span><b style="display:block;font-size:13.5px">Izinkan OWNER mengubah dan menghapus data apa pun</b><small style="color:var(--muted);line-height:1.5">Selagi menyala, semua kunci dilepas: jumlah dan harga DOD, catatan pakan, kematian, timbangan, biaya, bahkan baris audit. Perubahan lewat mode ini <b>tidak tercatat di mana pun</b> dan nilai lamanya tidak disimpan \u2014 tidak bisa dibatalkan. Matikan lagi setelah selesai.</small></span></label>
+    <button class="btn ${MASTER.modeEditBebas?'':'primary'}" type="submit" style="margin-top:12px">Simpan</button>
+    ${MASTER.modeEditBebas?`<button class="btn primary" type="button" data-act="go" data-page="bebas" style="margin-top:12px;margin-left:8px">Buka layar Edit Bebas</button>`:''}
+   </form></div>`:''}
+
   <div class="card"><div class="card-h"><h3>Foto Bukti per Kegiatan</h3>${can('masterData')?'':badge('neutral','OWNER ONLY')}</div>
    ${can('masterData')?`<form class="form" data-act="submit-foto-wajib">${[
      ['fotoWajibPakan','Catat pakan',MASTER.fotoWajibPakan,'Foto ember pakan tidak menunjukkan beratnya, dan tangan anak kandang kotor oleh pakan basah. Penggantinya FCR per kandang, stock opname, dan kartu penyesuaian jatah.'],
@@ -1598,3 +1607,48 @@ function pgAnomali(){const list=calc.anomalies();const open=list.filter(a=>a.sta
  return pageHead('Deteksi Anomali','Engine membandingkan setiap input dengan pola historis. Temuan berstatus "Perlu Verifikasi" — bukan tuduhan.',`<span class="badge b-warn">${open.length} perlu verifikasi</span>`)+
  `<div class="grid g-kpi" style="margin-bottom:14px">${kpi('Perlu Verifikasi',open.length,'temuan','Hari ini','warn','alert')}${kpi('Terverifikasi',list.length-open.length,'temuan','Siklus ini','up','check')}${kpi('Aturan Aktif',calc.aturanAnomali().length,'aturan','Semua aturan dijalankan tiap pemuatan','','shield')}${(()=>{const f=calc.catatanBerfoto();return f?kpi('Catatan Pakan Berfoto',pct(f.pct),'',`${num(f.ada)} dari ${num(f.total)} catatan ada foto bukti`,f.pct>=95?'up':'warn','shield','','pakan'):kpi('Catatan Pakan Berfoto','\u2014','','belum ada catatan pakan','','shield');})()}</div>
  ${list.length?`<div class="grid g-2">${list.map(a=>`<div class="card" style="border-color:${a.state.status==='OPEN'?(a.sev==='danger'?'rgba(217,83,79,.4)':a.sev==='warn'?'rgba(217,154,43,.4)':'var(--line)'):'var(--line)'}"><div class="card-h"><div class="row">${stBadge(a.sev==='danger'?'CRITICAL':a.sev==='warn'?'WARNING':'NORMAL')}${stBadge(a.state.status)}</div><span class="sub">${fmtDT(a.date)}</span></div><h3 style="font-size:15px">${a.title}</h3><p style="color:var(--muted);margin:6px 0 10px;font-size:13px">${a.detail}</p><small style="color:var(--dim)">Aturan: ${a.rule}</small>${a.state.note?`<div class="alert ok" style="margin-top:10px">${ic('check',14)}<div><b>Catatan verifikasi</b>${a.state.note} — ${userName(a.state.by)}</div></div>`:''}<div class="row" style="margin-top:12px;justify-content:flex-end"><button class="btn sm" data-act="go" data-page="${a.page}">Lihat data</button>${a.state.status==='OPEN'&&can('approve')?`<button class="btn ok sm" data-act="modal" data-m="verify" data-id="${a.id}">Tandai terverifikasi</button>`:''}</div></div>`).join('')}</div>`:`<div class="card">${emptyState('Tidak ada anomali','Semua parameter dalam batas normal.')}</div>`}`;}
+
+/* ===================================================================
+ * LAYAR EDIT BEBAS — permintaan Abdur 23 Des 2026.
+ *
+ * Barisnya dibaca MENTAH dari database lewat BARIS_BEBAS, bukan dari
+ * bentuk bootstrap yang sudah diterjemahkan. Jadi nama kolom yang
+ * ditampilkan dan dikirim balik persis sama dengan nama kolom aslinya,
+ * dan layar ini tidak akan diam-diam salah kalau skemanya berubah.
+ * ================================================================= */
+const BEBAS_TABEL=[
+ ['cycle','Siklus / Batch'],['population_tx','Ledger Populasi'],['feed_transaction','Catatan Pakan'],
+ ['mortality','Kematian'],['weight_record','Timbangan'],['weight_sample','Sampel Timbangan'],
+ ['expense','Biaya'],['barn_condition','Kondisi Kandang'],['health_record','Kesehatan'],
+ ['inventory_tx','Transaksi Gudang'],['feed_stock_opname','Opname Pakan'],['sale','Penjualan'],['audit_log','Audit Log']];
+
+function pgEditBebas(){
+ if(state.user.role!=='OWNER')return denied();
+ if(!MASTER.modeEditBebas)return pageHead('Edit Bebas','Mengubah dan menghapus data apa pun, tanpa jejak.')+
+  `<div class="alert warn">${ic('alert',16)}<div><b>Mode Edit Bebas sedang mati</b>Nyalakan dulu sakelarnya di Pengaturan. Selagi mati, layar ini tidak bisa membaca maupun mengubah apa pun.</div></div>
+   <button class="btn primary" data-act="go" data-page="pengaturan">Buka Pengaturan</button>`;
+
+ const d=state.bebasData, t=state.bebasTabel;
+ const pilih=`<select data-act="bebas-tabel" style="min-width:220px">${BEBAS_TABEL.map(([k,l])=>`<option value="${k}"${k===t?' selected':''}>${l}</option>`).join('')}</select>`;
+
+ const isi=()=>{
+  if(state.bebasMuat)return `<div class="card"><div class="skel" style="height:220px"></div></div>`;
+  if(!d)return `<div class="alert info">${ic('info',16)}<div>Pilih tabelnya, lalu tekan Muat.</div></div>`;
+  if(!d.baris.length)return `<div class="alert info">${ic('info',16)}<div>Tabel <b>${d.tabel}</b> kosong.</div></div>`;
+  const kol=d.kolom.map(k=>k.nama);
+  const sel=v=>v==null?'<small style="color:var(--dim)">—</small>'
+    :typeof v==='object'?`<small>${esc(JSON.stringify(v)).slice(0,60)}</small>`
+    :esc(String(v)).slice(0,60);
+  return `<div class="card"><div class="tbl-wrap"><table><thead><tr><th style="width:1%"></th>${kol.map(k=>`<th>${k}${d.boleh.includes(k)?'':' <small style="color:var(--dim)">(baca saja)</small>'}</th>`).join('')}</tr></thead><tbody>
+   ${d.baris.map(r=>`<tr><td style="white-space:nowrap">
+     ${d.boleh.length?`<button class="btn ghost sm" data-act="modal" data-m="bebas-edit" data-id="${r.id}">Ubah</button>`:''}
+     <button class="btn ghost sm" data-act="modal" data-m="bebas-hapus" data-id="${r.id}">Hapus</button></td>
+    ${kol.map(k=>`<td>${sel(r[k])}</td>`).join('')}</tr>`).join('')}
+   </tbody></table></div>
+   <div style="padding:10px 14px;color:var(--dim);font-size:12px">${d.baris.length} baris terakhir.</div></div>`;};
+
+ return pageHead('Edit Bebas','Mengubah dan menghapus data apa pun, tanpa jejak dan tanpa bisa dibatalkan.',
+   `${pilih}<button class="btn primary" data-act="bebas-muat">Muat</button>`)+
+  `<div class="alert warn" style="margin-bottom:14px">${ic('alert',16)}<div><b>Tidak ada pembatalan dan tidak ada riwayat</b>Perubahan di layar ini langsung mengenai database. Nilai lama tidak disimpan, dan tidak ada baris audit yang dibuat. Matikan Mode Edit Bebas di Pengaturan setelah selesai.</div></div>`+
+  isi();
+}

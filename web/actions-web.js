@@ -161,6 +161,11 @@ document.addEventListener('click',e=>{
   case 'site-exit':siteExit();break;
   case 'tab':state.tab=d.v;render();break;
   case 'cycle-pop':state.cycPop=!state.cycPop;render();break;
+  case 'bebas-tabel':state.bebasTabel=e.target.value;state.bebasData=null;render();break;
+  case 'bebas-muat':{state.bebasMuat=true;render();
+   /* Handler ini bukan async, jadi hasilnya ditunggu lewat then. */
+   act('BARIS_BEBAS',{tabel:state.bebasTabel,limit:100}).then(r=>{state.bebasMuat=false;state.bebasData=r||null;render();});
+   break;}
   /* Pilihan cara mencatat timbangan disimpan di state supaya tetap seperti
      terakhir dipakai — anak kandang tidak perlu memilih ulang tiap hari. */
   case 'mode-timbang':state.timbangPerEkor=(d.v==='ekor');renderLayer();break;
@@ -372,6 +377,26 @@ document.addEventListener('submit',async e=>{e.preventDefault();const f=e.target
   /* Dibaca dari kotak centangnya langsung, bukan dari v: kotak yang tidak
      dicentang tidak ikut terkirim di FormData, sehingga "dimatikan" akan
      terbaca sebagai "tidak diubah". */
+  case 'submit-mode-bebas':{const on=!!(f.querySelector('[name="modeEditBebas"]')||{}).checked;
+   const r=await act('CONFIG_SAVE',{modeEditBebas:on});
+   if(r){if(!on)state.bebasData=null;toast(on?'Mode Edit Bebas MENYALA. Semua kunci dilepas, perubahan tidak tercatat.':'Mode Edit Bebas dimatikan.',on?'err':'ok');render();}break;}
+  case 'submit-bebas-edit':{const d=state.bebasData;if(!d){toast('Muat ulang dulu tabelnya.','err');return;}
+   /* Hanya kotak yang benar-benar berubah yang dikirim, supaya satu klik
+      Simpan tidak menulis ulang seluruh baris tanpa perlu. */
+   const r0=(d.baris||[]).find(x=>String(x.id)===String(v.id));
+   const isi={};
+   for(const el of f.querySelectorAll('input[name^="k_"]')){
+    const n=el.name.slice(2);const lama=r0?r0[n]:undefined;
+    const lamaTxt=lama==null?'':typeof lama==='object'?JSON.stringify(lama):String(lama);
+    if(el.value!==lamaTxt)isi[n]=el.value===''?null:el.value;}
+   if(!Object.keys(isi).length){toast('Tidak ada yang berubah.','err');return;}
+   const r=await act('EDIT_BEBAS',{tabel:d.tabel,id:v.id,isi});
+   if(r){closeModal();toast(`${r.kolom} kolom diubah di ${r.tabel}. Tidak ada jejak.`);
+    const ul=await act('BARIS_BEBAS',{tabel:d.tabel,limit:100});if(ul)state.bebasData=ul;render();}break;}
+  case 'submit-bebas-hapus':{const d=state.bebasData;if(!d){toast('Muat ulang dulu tabelnya.','err');return;}
+   const r=await act('HAPUS_BEBAS',{tabel:d.tabel,id:v.id});
+   if(r){closeModal();toast(`Baris dihapus permanen dari ${r.tabel}.`);
+    const ul=await act('BARIS_BEBAS',{tabel:d.tabel,limit:100});if(ul)state.bebasData=ul;render();}break;}
   case 'submit-foto-wajib':{const on=n=>!!(f.querySelector(`[name="${n}"]`)||{}).checked;
    const r=await act('CONFIG_SAVE',{fotoWajibPakan:on('fotoWajibPakan'),fotoWajibKematian:on('fotoWajibKematian'),fotoWajibTimbang:on('fotoWajibTimbang')});
    if(r){toast('Kebijakan foto bukti disimpan.');render();}break;}

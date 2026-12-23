@@ -24,7 +24,7 @@ let _id = 1000; const nid = p=>p+'-'+(++_id);
 
 /* ---------------- ROLES & PERMISSIONS ---------------- */
 const ROLES = {
-  OWNER:{label:'Owner',pages:['dashboard','siklus','populasi','pakan','pertumbuhan','kesehatan','keuangan','penjualan','stok','laporan','persetujuan','pengguna','pengaturan','audit','anomali','lembar'],approve:true,finance:true,manageUsers:true,masterData:true},
+  OWNER:{label:'Owner',pages:['dashboard','siklus','populasi','pakan','pertumbuhan','kesehatan','keuangan','penjualan','stok','laporan','persetujuan','pengguna','pengaturan','audit','anomali','lembar','bebas'],approve:true,finance:true,manageUsers:true,masterData:true},
   MANAGER:{label:'Manager',pages:['dashboard','siklus','populasi','pakan','pertumbuhan','kesehatan','penjualan','stok','laporan','persetujuan','audit','anomali','lembar'],approve:true,finance:false,manageUsers:false,masterData:false},
   ADMIN:{label:'Admin',pages:['dashboard','siklus','populasi','pakan','pertumbuhan','kesehatan','keuangan','penjualan','stok','laporan','pengguna','pengaturan','audit','lembar'],approve:false,finance:true,manageUsers:true,masterData:true,inputSales:true,inputPurchase:true},
   ANAK_KANDANG:{label:'Anak Kandang',pages:['ak-home','ak-input','ak-kandang','ak-riwayat'],approve:false,finance:false},
@@ -935,4 +935,4 @@ const barnName = b=>b==='ALL'?'Semua kandang':(DB.barns.find(x=>x.id===b)||{name
 const logAudit=()=>{}; // audit ditulis server
 
 /* ---------------- APP STATE ---------------- */
-const state={user:null,batch:null,lastPhone:null,page:'dashboard',busy:false,tab:null,range:'siklus',barn:'ALL',view:'login',sideOpen:false,notif:false,cycPop:false,timbangPerEkor:true,stokNonaktif:false,campurKg:200,binItem:'',lembarBarn:null,loading:false,akSuccess:null,aiOpen:false,aiMsgs:[],filters:{},foto:{},kamera:null,gagal:null};
+const state={user:null,batch:null,lastPhone:null,page:'dashboard',busy:false,tab:null,range:'siklus',barn:'ALL',view:'login',sideOpen:false,notif:false,cycPop:false,timbangPerEkor:true,stokNonaktif:false,campurKg:200,binItem:'',lembarBarn:null,bebasTabel:'cycle',bebasData:null,bebasMuat:false,loading:false,akSuccess:null,aiOpen:false,aiMsgs:[],filters:{},foto:{},kamera:null,gagal:null};

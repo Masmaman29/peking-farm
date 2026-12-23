@@ -152,6 +152,47 @@ async function notify(c, roles, type, title, body, link) {
   await c.query(`INSERT INTO notification(user_id,type,title,body,link) SELECT id,$2,$3,$4,$5 FROM app_user WHERE role = ANY($1::role_code[]) AND is_active`, [roles, type, title, body, link]);
 }
 
+/* ===================================================================
+ * MODE EDIT BEBAS — permintaan Abdur 23 Des 2026.
+ *
+ * Dia diberi dua pilihan: koreksi penuh yang menyimpan nilai lama, atau
+ * edit bebas tanpa jejak. Dia memilih yang kedua dengan sadar, setelah
+ * diberi tahu apa yang dilepas. Jadi di aksi EDIT_BEBAS dan HAPUS_BEBAS
+ * tidak ada baris audit, tidak ada salinan SUPERSEDED, dan nilai lama
+ * tidak disimpan di mana pun.
+ *
+ * Dua pagar yang tetap ada, dan keduanya BUKAN pembatasan atas Abdur:
+ *  1. Daftar tabel dan kolom di bawah. Nama tabel tidak bisa dikirim
+ *     sebagai parameter SQL, jadi tanpa daftar ini aksi ini bisa menulis
+ *     ke tabel apa pun termasuk app_user — itu lubang keamanan, bukan
+ *     fitur.
+ *  2. Sakelar Mode Edit Bebas di Pengaturan harus menyala, supaya satu
+ *     salah klik di layar riwayat tidak menghapus data produksi.
+ *
+ * Penanda pf.bebas yang melewati seluruh penjaga database dipasang di
+ * migrasi 036, dan bersifat lokal transaksi.
+ * ================================================================= */
+const TABEL_BEBAS = {
+  cycle: ['code', 'breed', 'dod_date', 'dod_qty', 'dod_price', 'dod_weight_kg', 'dod_source', 'target_days', 'target_weight_min', 'target_weight_max', 'target_mort_pct', 'stage', 'status', 'close_note'],
+  population_tx: ['barn_id', 'type', 'qty', 'occurred_at'],
+  feed_transaction: ['barn_id', 'feed_id', 'type', 'qty_kg', 'price_per_kg', 'occurred_at', 'reason', 'status'],
+  mortality: ['barn_id', 'qty', 'cause', 'kind', 'note', 'occurred_at', 'status'],
+  weight_record: ['barn_id', 'sample_n', 'total_kg', 'occurred_at', 'status'],
+  weight_sample: ['weight_kg'],
+  expense: ['category', 'amount', 'note', 'occurred_at'],
+  barn_condition: ['temp_c', 'humidity_pct', 'litter', 'water', 'behavior', 'note', 'occurred_at'],
+  health_record: ['item', 'dose', 'note', 'occurred_at', 'withdrawal_until'],
+  inventory_tx: ['qty', 'price_per_unit', 'occurred_at', 'note'],
+  feed_stock_opname: ['physical_kg', 'theoretical_kg', 'note', 'occurred_at'],
+  sale: ['qty', 'price_per_kg', 'total_kg', 'occurred_at'],
+  audit_log: []
+};
+
+async function bebasNyala(c) {
+  const r = (await c.query(`SELECT value FROM master_config WHERE key='mode_edit_bebas'`)).rows[0];
+  return !!r && (r.value === true || r.value === 'true');
+}
+
 export const ACTIONS = {
   /* ---------------- INPUT OPERASIONAL ---------------- */
   async FEED_USAGE(c, p, user, file) {
@@ -1188,6 +1229,70 @@ export const ACTIONS = {
     return { code: cy.code, dari: totalLama, ke: totalBaru };
   },
 
+  /* Mengubah satu baris apa pun di tabel yang terdaftar. Tanpa jejak —
+   * lihat catatan panjang di atas berkas ini. */
+  async EDIT_BEBAS(c, p, user) {
+    need(user, ['OWNER']);
+    if (!(await bebasNyala(c))) throw new ActionError('Mode Edit Bebas sedang mati. Nyalakan dulu di Pengaturan.');
+    const v = z.object({
+      tabel: z.string().min(1),
+      id: z.string().uuid('ID barisnya tidak sah.'),
+      isi: z.record(z.any())
+    }).parse(p);
+
+    const kolomBoleh = TABEL_BEBAS[v.tabel];
+    if (!kolomBoleh) throw new ActionError(`Tabel ${v.tabel} tidak ada di daftar yang bisa diubah.`);
+    const kolom = Object.keys(v.isi);
+    if (!kolom.length) throw new ActionError('Tidak ada kolom yang diisi.');
+    const asing = kolom.filter(k => !kolomBoleh.includes(k));
+    if (asing.length) throw new ActionError(`Kolom ${asing.join(', ')} tidak bisa diubah di tabel ${v.tabel}.`);
+
+    const set = kolom.map((k, i) => `"${k}"=$${i + 1}`).join(', ');
+    const args = kolom.map(k => v.isi[k] === '' ? null : v.isi[k]);
+    await c.query(`SELECT set_config('pf.bebas', 'on', true)`);
+    const r = await c.query(`UPDATE "${v.tabel}" SET ${set} WHERE id=$${kolom.length + 1} RETURNING id`, [...args, v.id]);
+    await c.query(`SELECT set_config('pf.bebas', '', true)`);
+    if (!r.rows.length) throw new ActionError('Barisnya tidak ditemukan.');
+    return { tabel: v.tabel, id: v.id, kolom: kolom.length };
+  },
+
+  /* Membaca baris mentah satu tabel, apa adanya seperti di database.
+   * Sengaja mentah: layar Edit Bebas menampilkan dan mengirim balik nama
+   * kolom yang persis sama, jadi tidak ada lapisan penerjemah yang bisa
+   * ketinggalan kalau skemanya berubah. */
+  async BARIS_BEBAS(c, p, user) {
+    need(user, ['OWNER']);
+    if (!(await bebasNyala(c))) throw new ActionError('Mode Edit Bebas sedang mati. Nyalakan dulu di Pengaturan.');
+    const v = z.object({ tabel: z.string().min(1), cari: z.string().trim().max(80).optional(), limit: z.number().int().positive().max(300).optional() }).parse(p);
+    const kolomBoleh = TABEL_BEBAS[v.tabel];
+    if (!kolomBoleh) throw new ActionError(`Tabel ${v.tabel} tidak ada di daftar yang bisa diubah.`);
+
+    const semua = (await c.query(
+      `SELECT column_name, data_type FROM information_schema.columns WHERE table_schema='public' AND table_name=$1 ORDER BY ordinal_position`,
+      [v.tabel])).rows;
+    if (!semua.length) throw new ActionError(`Tabel ${v.tabel} tidak ada di database.`);
+    const punya = n => semua.some(x => x.column_name === n);
+    const urut = punya('occurred_at') ? 'occurred_at' : punya('created_at') ? 'created_at' : 'id';
+
+    const r = await c.query(`SELECT * FROM "${v.tabel}" ORDER BY "${urut}" DESC LIMIT $1`, [v.limit || 100]);
+    /* Kolom yang boleh diubah dikirim terpisah supaya layar tahu mana yang
+       jadi kotak isian dan mana yang cuma ditampilkan. */
+    return { tabel: v.tabel, kolom: semua.map(x => ({ nama: x.column_name, tipe: x.data_type })), boleh: kolomBoleh, baris: r.rows };
+  },
+
+  /* Menghapus satu baris, permanen. Tidak ada tempat sampah. */
+  async HAPUS_BEBAS(c, p, user) {
+    need(user, ['OWNER']);
+    if (!(await bebasNyala(c))) throw new ActionError('Mode Edit Bebas sedang mati. Nyalakan dulu di Pengaturan.');
+    const v = z.object({ tabel: z.string().min(1), id: z.string().uuid('ID barisnya tidak sah.') }).parse(p);
+    if (!TABEL_BEBAS[v.tabel]) throw new ActionError(`Tabel ${v.tabel} tidak ada di daftar yang bisa diubah.`);
+    await c.query(`SELECT set_config('pf.bebas', 'on', true)`);
+    const r = await c.query(`DELETE FROM "${v.tabel}" WHERE id=$1 RETURNING id`, [v.id]);
+    await c.query(`SELECT set_config('pf.bebas', '', true)`);
+    if (!r.rows.length) throw new ActionError('Barisnya tidak ditemukan.');
+    return { tabel: v.tabel, id: v.id };
+  },
+
   async CYCLE_CLOSE(c, p, user) {
     need(user, ['OWNER']);
     const v = z.object({ code: z.string().trim().optional(), barn: z.string().trim().optional(), note: z.string().trim().optional(), carryRemaining: z.boolean().optional() }).parse(p);
@@ -1507,7 +1612,10 @@ export const ACTIONS = {
     /* Foto wajib per kegiatan (migrasi 033). Dipisah dari daftar angka di
        atas karena nilainya boolean, dan false adalah nilai yang sah — bukan
        "belum diisi". */
-    const saklarFoto = { fotoWajibPakan: 'foto_wajib_pakan', fotoWajibKematian: 'foto_wajib_kematian', fotoWajibTimbang: 'foto_wajib_timbang' };
+    /* modeEditBebas ikut di sini karena bentuknya sama (boolean, dan false
+       adalah nilai sah), tapi hanya OWNER yang boleh menyentuhnya. */
+    if (p.modeEditBebas !== undefined) need(user, ['OWNER']);
+    const saklarFoto = { fotoWajibPakan: 'foto_wajib_pakan', fotoWajibKematian: 'foto_wajib_kematian', fotoWajibTimbang: 'foto_wajib_timbang', modeEditBebas: 'mode_edit_bebas' };
     for (const [k, key] of Object.entries(saklarFoto)) if (p[k] !== undefined) {
       const val = z.boolean().parse(p[k] === true || p[k] === 'true' || p[k] === 1 || p[k] === '1');
       const row = (await c.query('SELECT value, updated_by FROM master_config WHERE key=$1', [key])).rows[0];

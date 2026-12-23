@@ -350,6 +350,7 @@ export async function buildBootstrap(user, batchCode) {
 
       targetMortalitasPct: +cfg.target_mortalitas_pct,
       minStokPakanHari: +cfg.min_stok_pakan_hari, fotoWajib: !!cfg.foto_wajib,
+      modeEditBebas: !!cfg.mode_edit_bebas,
       fotoWajibPakan: cfg.foto_wajib_pakan == null ? !!cfg.foto_wajib : !!cfg.foto_wajib_pakan,
       fotoWajibKematian: cfg.foto_wajib_kematian == null ? !!cfg.foto_wajib : !!cfg.foto_wajib_kematian,
       fotoWajibTimbang: cfg.foto_wajib_timbang == null ? !!cfg.foto_wajib : !!cfg.foto_wajib_timbang, jamKerja: [cfg.jam_kerja.mulai, cfg.jam_kerja.selesai],
