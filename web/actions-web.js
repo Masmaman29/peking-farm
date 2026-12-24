@@ -440,6 +440,10 @@ document.addEventListener('submit',async e=>{e.preventDefault();const f=e.target
     toast(r.koreksi
       ? `Catatan mundur ${r.mundur} hari diajukan sebagai koreksi — menunggu persetujuan Owner.`
       : `Pakan ${v.sesi==='PAGI'?'pagi':'sore'} ${num(+v.kg,1)} kg dicatat keluar ke ${barnName(v.barn)}${r.mundur>0?` untuk ${v.tanggal}`:''}.`);
+    /* Stok minus tidak lagi menghalangi catatan, tapi tetap diberitahukan —
+       sekali, di sini — supaya Abdur tahu ada pembelian yang belum diinput. */
+    const sm=r.stokMinus||[];
+    if(sm.length)setTimeout(()=>toast(`Catatan tersimpan. Stok ${sm.map(x=>`${x.nama} minus ${num(x.kurang,1)} ${x.unit}`).join(', ')} — ada pembelian yang belum diinput.`,'warn'),900);
     render();}break;}
   case 'submit-mort':{if(!needPhoto(f))return;const kind=v.kind==='AFKIR'?'AFKIR':'MATI';
     const r=await act('MORTALITY',{qty:+v.qty,barn:v.barn,cause:v.cause,kind},file);

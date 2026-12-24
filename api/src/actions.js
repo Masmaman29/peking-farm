@@ -202,7 +202,7 @@ export const ACTIONS = {
       tanggal: z.string().trim().optional(), alasanMundur: z.string().trim().max(300).optional() }).parse(p);
     await requirePhoto(c, file, 'pakan');
     const b = await barnId(c, v.barn, user); const cy = await cycleOfBarn(c, b, v.barn);
-    const feed = (await c.query(`SELECT id FROM feed WHERE type=$1 LIMIT 1`, [v.feedType || 'GROWER'])).rows[0] || (await c.query('SELECT id FROM feed LIMIT 1')).rows[0];
+    const feed = (await c.query(`SELECT id, type FROM feed WHERE type=$1 LIMIT 1`, [v.feedType || 'GROWER'])).rows[0] || (await c.query('SELECT id, type FROM feed LIMIT 1')).rows[0];
     // Sesi tidak dipilih: ditentukan dari jam input (sebelum 12.00 WIB = pagi).
     const sesi = v.sesi || (+new Date().toLocaleString('en-GB', { timeZone: 'Asia/Jakarta', hour: '2-digit', hour12: false }) < 12 ? 'PAGI' : 'SORE');
 
@@ -253,7 +253,13 @@ export const ACTIONS = {
        terlihat jauh lebih bagus dari kenyataan, karena sepertiga pakan yang
        betul-betul dimakan tidak pernah tercatat.
        Air tidak dihitung: air bukan pakan. */
-    const campurAkhir = (await c.query(`
+    /* STARTER tidak ikut resep. Starter adalah pakan pabrik jadi yang
+       diberikan apa adanya ke DOD — tidak pernah dicampur nasi aking.
+       Sebelumnya resep diberlakukan ke semua jenis pakan tanpa dibedakan,
+       jadi mencatat starter untuk DOD umur 1 hari pun menuntut stok nasi
+       aking. Itu bug, dilaporkan Abdur 24 Des 2026. */
+    const pakaiResep = (feed.type || '') !== 'STARTER';
+    const campurAkhir = !pakaiResep ? [] : (await c.query(`
       SELECT ri.inventory_id, i.name, i.unit, ri.bagian, COALESCE(s.qty,0) AS stok,
              (SELECT SUM(x.bagian) FROM feed_recipe_item x
                WHERE x.recipe_id = ri.recipe_id AND x.dicampur_awal) AS bagian_kering
@@ -265,11 +271,20 @@ export const ACTIONS = {
     const tambahan = campurAkhir.map(i => ({
       ...i, butuh: Math.round(v.kg * Number(i.bagian) / Number(i.bagian_kering) * 1000) / 1000
     }));
-    const kurang = tambahan.filter(i => Number(i.stok) < i.butuh);
-    if (kurang.length)
-      throw new ActionError('Stok tidak cukup untuk campuran akhir — ' + kurang
-        .map(i => `${i.name} butuh ${i.butuh} ${i.unit}, ada ${Number(i.stok)} ${i.unit}`).join('; ')
-        + '. Pakan yang diberikan jadi beda dari resep, dan FCR-nya tidak bisa dipakai.');
+    /* Stok kurang TIDAK lagi menolak catatan. Permintaan Abdur 24 Des 2026:
+       pasokan karak dan nasi aking datang harian dan tidak selalu sempat
+       diinput, jadi pembukuan gudang sering ketinggalan dari kenyataan.
+       Menolak mencatat pakan yang sudah terlanjur diberikan tidak membuat
+       stoknya benar — hanya membuat catatan pakannya hilang, dan itu jauh
+       lebih mahal: FCR dan HPP berdiri di atas catatan pakan.
+       Stoknya dibiarkan minus. Minus itu justru berguna — dia menunjuk
+       pembelian yang belum diinput, dan muncul sebagai peringatan di
+       halaman Pakan. Kilogram bahan campurnya tetap ikut dihitung ke pakan
+       terpakai, karena bebeknya memang memakannya. */
+    const stokMinus = tambahan
+      .filter(i => Number(i.stok) < i.butuh)
+      .map(i => ({ nama: i.name, unit: i.unit, butuh: i.butuh, ada: Number(i.stok),
+                   kurang: Math.round((i.butuh - Number(i.stok)) * 1000) / 1000 }));
     const totalKg = Math.round((v.kg + tambahan.reduce((s, i) => s + i.butuh, 0)) * 1000) / 1000;
     const r = await c.query(`INSERT INTO feed_transaction(cycle_id,barn_id,feed_id,type,qty_kg,occurred_at,created_by,sesi,status,locked,backdate_reason)
       VALUES ($1,$2,$3,'USAGE',$4,COALESCE($6,now()),$5,$7,$8,$9,$10) RETURNING id`,
@@ -293,7 +308,8 @@ export const ACTIONS = {
     const rinci = tambahan.length ? ` (kering ${v.kg} kg + ${tambahan.map(i => `${i.name} ${i.butuh} ${i.unit}`).join(', ')})` : '';
     const kapan = v.tanggal ? ` — tanggal ${v.tanggal}${mundur > 0 ? ` (mundur ${mundur} hari${koreksi ? ', menunggu approval' : ''})` : ''}` : '';
     await audit(c, user.id, 'CREATE', 'feed_transaction', `Input pakan ${totalKg} kg${rinci} — Kandang ${v.barn}${kapan}${photo ? ' — Bukti ' + photo : ''}`, r.rows[0].id);
-    return { id: r.rows[0].id, photo, sesi, totalKg, mundur, koreksi, tambahan: tambahan.map(i => ({ nama: i.name, qty: i.butuh, unit: i.unit })) };
+    return { id: r.rows[0].id, photo, sesi, totalKg, mundur, koreksi, stokMinus,
+      tambahan: tambahan.map(i => ({ nama: i.name, qty: i.butuh, unit: i.unit })) };
   },
   async MORTALITY(c, p, user, file) {
     need(user, ['OWNER', 'MANAGER', 'ANAK_KANDANG']);

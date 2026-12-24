@@ -416,6 +416,20 @@ function jatahInputs(vals,ro){return `<div class="grid" style="grid-template-col
    menaikkan jatahnya sekali tekan, supaya kebutuhan, stok, dan proyeksi HPP
    ikut benar. Muncul hanya kalau selisihnya 5% ke atas dan sudah ada minimal
    3 hari catatan; di bawah itu belum bisa dibedakan dari pembulatan biasa. */
+/* Bahan yang stoknya minus. Sejak 24 Des 2026 catatan pakan tidak lagi
+   ditolak karena stok kurang — permintaan Abdur, karena pasokan datang
+   harian dan tidak selalu sempat diinput. Minusnya tidak disembunyikan:
+   dia menunjuk pembelian yang belum masuk, dan itu yang perlu dirapikan. */
+function kartuStokMinus(){
+ const minus=(DB.inventory||[]).filter(i=>+i.qty<0);
+ if(!minus.length)return '';
+ return `<div class="card" style="border-color:var(--gold)"><div class="card-h"><h3>Stok minus — ada pembelian yang belum diinput</h3>${badge('warn',minus.length+' bahan')}</div>
+  <div class="tbl-wrap"><table><thead><tr><th>Bahan</th><th class="r">Tercatat</th><th>Yang perlu dilakukan</th></tr></thead><tbody>
+   ${minus.map(i=>`<tr><td><b>${i.name}</b></td><td class="r num" style="color:var(--bad)">${num(i.qty,1)} ${i.unit}</td><td><small>Input pembelian ${num(Math.abs(i.qty),1)} ${i.unit} atau lebih lewat Barang Masuk</small></td></tr>`).join('')}
+  </tbody></table></div>
+  <div style="padding:10px 14px;color:var(--dim);font-size:12px">Catatan pakan tetap tersimpan dan tetap dihitung ke FCR. Minus ini soal pembukuan gudang, bukan soal pakannya.</div>
+  ${can('inputPurchase')||can('masterData')?`<div style="padding:0 14px 14px"><button class="btn primary sm" data-act="go" data-page="stok">Buka Barang Masuk</button></div>`:''}</div>`;}
+
 function kartuJatahKurang(){
  if(!['OWNER','MANAGER'].includes(state.user.role))return '';
  const s=calc.jatahVsNyata();if(!s)return '';
@@ -1210,7 +1224,7 @@ function kartuCampuran(){
    </tbody></table></div>`:emptyState('Belum pernah mencampur','Tekan Campur Pakan untuk mencatat pencampuran pertama.',can('masterData')?`<button class="btn primary" data-act="modal" data-m="campur">${ic('feed',14)} Campur Pakan</button>`:'')}
  </div>`;}
 function pgPakan(){const fd=calc.feedDiff();const tab=state.tab||'riwayat';const purchased=calc.feedPurchased();
- return pageHead('Pakan','Stok pakan dihitung dari transaksi: pembelian − pemakaian ± penyesuaian. Selisih dengan opname fisik selalu ditampilkan.',`${state.user.role!=='ANAK_KANDANG'?`<button class="btn" data-act="modal" data-m="opname">${ic('scale',14)} Stock Opname</button>`:''}${can('masterData')?`<button class="btn primary" data-act="modal" data-m="campur">${ic('feed',14)} Campur Pakan</button>`:''}${can('inputPurchase')||can('masterData')?`<button class="btn" data-act="go" data-page="stok">${ic('box',14)} Beli pakan di Gudang ${ic('arrow',12)}</button>`:''}`)+kartuPakanHarian()+kartuJatahKurang()+kartuCampuran()+kartuHargaJenis()+
+ return pageHead('Pakan','Stok pakan dihitung dari transaksi: pembelian − pemakaian ± penyesuaian. Selisih dengan opname fisik selalu ditampilkan.',`${state.user.role!=='ANAK_KANDANG'?`<button class="btn" data-act="modal" data-m="opname">${ic('scale',14)} Stock Opname</button>`:''}${can('masterData')?`<button class="btn primary" data-act="modal" data-m="campur">${ic('feed',14)} Campur Pakan</button>`:''}${can('inputPurchase')||can('masterData')?`<button class="btn" data-act="go" data-page="stok">${ic('box',14)} Beli pakan di Gudang ${ic('arrow',12)}</button>`:''}`)+kartuPakanHarian()+kartuStokMinus()+kartuJatahKurang()+kartuCampuran()+kartuHargaJenis()+
  `<div class="grid g-kpi" style="margin-bottom:14px">${(()=>{const sa=calc.stokAwalSiklus();return kpi('Stok Awal Siklus',sa==null?'\u2014':num(sa),sa==null?'':'kg',sa==null?'belum ada siklus aktif':(sa>0?'sisa gudang sebelum DOD '+fmtDate(DB.cycle.dodDate):'tidak ada sisa gudang sebelum DOD'),'','box','','stok');})()}${kpi('Pembelian',num(purchased),'kg',`${DB.feedPurchases.filter(p=>p.status==='APPROVED').length} transaksi disetujui`,'','truck')}${kpi('Pemakaian',num(calc.feedTotal()),'kg',`Rata-rata ${num(calc.feedAvg7(),0)} kg/hari (7 hari)`,'','feed')}${kpi('Penyesuaian',num(calc.feedAdjusted()),'kg',DB.feedAdjust.length?'Disetujui':'Belum ada','','pen')}${kpi('Stok Teoritis',num(calc.feedStockTheory()),'kg',`Cukup ${num(calc.feedDaysLeft(),0)} hari`,calc.stokKritis()?'down':'up','box','gold')}${fd?kpi('Stok Fisik (Opname)',num(fd.op.physical),'kg',`Selisih ${num(fd.diff)} kg · ${fmtDate(fd.op.date)}`,Math.abs(fd.diff)>=10?'warn':'up','scale',Math.abs(fd.diff)>=10?'red':''):''}</div>
  ${(()=>{const c=calc.feedCatatan7();return c.dari>0&&!c.lengkap?`<div class="alert warn" style="margin-bottom:14px">${ic('alert',18)}<div><b>Pencatatan pakan belum lengkap \u2014 baru ${c.dicatat} dari ${c.dari} hari terakhir</b>
   Rata-rata 7 hari di bawah dihitung dari ${c.dicatat} hari yang ada catatannya saja, bukan dibagi ${c.dari}. ${c.kosong} hari tanpa catatan TIDAK dihitung sebagai nol \u2014 kalau dihitung nol, angkanya akan terlihat lebih bagus dari kenyataan.
