@@ -92,6 +92,11 @@ export async function buildBootstrap(user, batchCode) {
       COALESCE((SELECT -SUM(t.qty_kg) FROM feed_transaction t WHERE ${PAKAI} AND ${TGL} = ${HARI} AND t.sesi='PAGI'),0) AS pakan_pagi,
       COALESCE((SELECT -SUM(t.qty_kg) FROM feed_transaction t WHERE ${PAKAI} AND ${TGL} = ${HARI} AND COALESCE(t.sesi,'SORE')='SORE'),0) AS pakan_sore,
       COALESCE((SELECT -SUM(t.qty_kg) FROM feed_transaction t WHERE ${PAKAI}),0) AS pakan_total,
+      /* Berapa HARI kandang ini punya catatan pakan. Dipakai menahan FCR:
+         kalau pencatatan baru dimulai di tengah batch, pembilangnya kecil
+         sedangkan penyebutnya memakai pertambahan bobot sejak DOD, dan FCR
+         keluar sangat bagus padahal tidak ada artinya. */
+      COALESCE((SELECT COUNT(DISTINCT ${TGL}) FROM feed_transaction t WHERE ${PAKAI}),0)::int AS hari_ada_pakan,
       (SELECT w.avg_kg FROM weight_record w WHERE w.cycle_id=v.cycle_id AND w.barn_id=v.barn_id AND w.deleted_at IS NULL AND w.status<>'SUPERSEDED' ORDER BY w.occurred_at DESC LIMIT 1) AS bobot_akhir,
       (SELECT ${HARI} - (w.occurred_at AT TIME ZONE 'Asia/Jakarta')::date FROM weight_record w WHERE w.cycle_id=v.cycle_id AND w.barn_id=v.barn_id AND w.deleted_at IS NULL AND w.status<>'SUPERSEDED' ORDER BY w.occurred_at DESC LIMIT 1) AS hari_sejak_timbang,
       COALESCE((SELECT SUM(x.qty) FROM population_tx x WHERE x.cycle_id=v.cycle_id AND x.barn_id=v.barn_id AND x.qty>0),0)::int AS masuk,
@@ -488,7 +493,25 @@ export async function buildBootstrap(user, batchCode) {
       ...(() => { const g = jatahUmur(h.feed_plan, h.umur_hari); const kg = g != null ? g * h.population / 1000 : null; return { jatahGram: g, jatahKg: kg, jatahSesiKg: kg != null ? kg / 2 : null, jatahKhusus: !!h.feed_plan }; })(),
       bobot: h.bobot_akhir == null ? null : +h.bobot_akhir, hariSejakTimbang: h.hari_sejak_timbang == null ? null : +h.hari_sejak_timbang,
       // FCR kandang = pakan terpakai / pertambahan bobot hidup. Bobot DOD dikurangkan kalau ditimbang.
-      ...(() => { if (h.bobot_akhir == null) return { fcr: null }; const hidup = h.population * +h.bobot_akhir; const awal = h.dod_weight_kg > 0 ? h.masuk * +h.dod_weight_kg : 0; const tambah = hidup - awal; return { fcr: tambah > 0 && +h.pakan_total > 0 ? +h.pakan_total / tambah : null, fcrTanpaDod: !(h.dod_weight_kg > 0) }; })() })),
+      /* FCR kandang = pakan terpakai / pertambahan bobot hidup, TAPI hanya
+         ditampilkan kalau catatan pakannya mencakup minimal 80% umur batch.
+         Diminta Abdur 24 Des 2026 setelah melihat FCR 0,21 di layar — angka
+         yang mustahil, lahir dari pencatatan pakan yang baru dimulai
+         beberapa hari sebelumnya. FCR yang salah lebih berbahaya daripada
+         FCR yang kosong: dia membuat batch buruk terlihat hebat.
+         Pola menahan diri ini sama dengan skor kesehatan, yang sudah
+         menolak tampil kalau komponennya kurang dari tiga. */
+      ...(() => {
+        const umur = +h.umur_hari || 0, ada = +h.hari_ada_pakan || 0;
+        const cakupan = umur > 0 ? ada / umur : 0;
+        const cukup = cakupan >= 0.8;
+        const dasar = { fcrCakupan: cakupan, fcrHariAda: ada, fcrHariUmur: umur, fcrCukupData: cukup };
+        if (h.bobot_akhir == null || !cukup) return { ...dasar, fcr: null };
+        const hidup = h.population * +h.bobot_akhir;
+        const awal = h.dod_weight_kg > 0 ? h.masuk * +h.dod_weight_kg : 0;
+        const tambah = hidup - awal;
+        return { ...dasar, fcr: tambah > 0 && +h.pakan_total > 0 ? +h.pakan_total / tambah : null, fcrTanpaDod: !(h.dod_weight_kg > 0) };
+      })() })),
     mortUmur: mortUmur.map(m => ({ umur: +m.umur, n: m.n, mati: m.mati, afkir: m.afkir })),
     mortSebab: mortSebab.map(m => ({ sebab: m.cause, kind: m.kind, n: m.n })),
     stokPakanFarm: +stokFarm.kg,

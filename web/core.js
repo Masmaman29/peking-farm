@@ -214,7 +214,12 @@ const calc = {
   adaKurva(){return calc.kurva().length>=2;},
   target(day){const c=calc.kurva();if(c.length<2)return null;if(day<=c[0][0])return c[0][1];for(let i=1;i<c.length;i++){if(day<=c[i][0]){const [d0,w0]=c[i-1],[d1,w1]=c[i];return w0+(w1-w0)*(day-d0)/(d1-d0);}}return c[c.length-1][1];},
   weightGap(){const a=calc.avgWeight();if(a==null)return null;const t=calc.target(calc.day());if(!t)return null;return (a-t)/t*100;},
-  fcr(){const w0=calc.bobotDod();if(w0==null)return null;const feed=calc.feedTotal();const w=calc.avgWeight();if(w==null||calc.day()<7)return null;const bio=calc.population()*w-DB.cycle.dodQty*w0;if(bio<=0)return null;return{fcr:feed/bio,feed,bio};},
+  /* Cakupan catatan pakan: berapa hari dari umur batch yang benar-benar
+     punya catatan. FCR menahan diri di bawah 80% — lihat catatan panjang di
+     bootstrap.js. FCR yang salah lebih berbahaya daripada FCR yang kosong. */
+  fcrCakupan(){const u=calc.day();if(!u)return 0;const ada=calc.feedHariAda().filter(Boolean).length;return ada/u;},
+  fcrCukupData(){return calc.fcrCakupan()>=0.8;},
+  fcr(){const w0=calc.bobotDod();if(w0==null)return null;if(!calc.fcrCukupData())return null;const feed=calc.feedTotal();const w=calc.avgWeight();if(w==null||calc.day()<7)return null;const bio=calc.population()*w-DB.cycle.dodQty*w0;if(bio<=0)return null;return{fcr:feed/bio,feed,bio};},
   fcrSeries(){const w0=calc.bobotDod();if(w0==null)return [];const ws=calc.weightSeries();const fb=calc.feedByDay();return ws.map(p=>{const feed=fb.slice(0,p.day).reduce((a,b)=>a+b,0);const pop=calc.population(null,dateOfDay(p.day));const bio=pop*p.avg-DB.cycle.dodQty*w0;return{day:p.day,fcr:bio>0?feed/bio:null};});},
   expensesApproved(){return DB.expenses.filter(e=>e.status==='APPROVED');},
   /* Biaya pakan BATCH INI = pakan yang benar-benar dimakan batch ini, dinilai dengan
