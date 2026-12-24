@@ -487,7 +487,11 @@ document.addEventListener('submit',async e=>{e.preventDefault();const f=e.target
     if(r){closeModal();toast(`Panen ${r.code} dicatat \u2014 ${num(qty)} ekor, rata-rata ${num(r.avg,2)} kg. Sisa ${num(r.remaining)} ekor.`);render();}break;}
   case 'submit-cycle-close':{const left=calc.population();
     if(left>0&&!v.carryRemaining){toast(`Masih ada ${num(left)} ekor. Panen dulu, atau centang bahwa sisanya dicatat keluar.`,'err');return;}
-    const r=await act('CYCLE_CLOSE',{note:v.note||undefined,carryRemaining:!!v.carryRemaining});
+    /* Batch yang ditutup HARUS disebut. Dengan beberapa batch berjalan
+       bersamaan, server menolak menebak — dan modalnya memang sudah tahu
+       batch mana, judulnya saja menyebut kodenya. */
+    if(!DB.cycle||!DB.cycle.code){toast('Tidak ada batch yang dipilih.','err');return;}
+    const r=await act('CYCLE_CLOSE',{code:DB.cycle.code,note:v.note||undefined,carryRemaining:!!v.carryRemaining});
     if(r){closeModal();const s=r.summary||{};toast(`Siklus ${r.code} ditutup. ${s.days} hari, panen ${s.harvest_qty||0} ekor, FCR ${s.fcr_final||'\u2014'}.`);render();}break;}
   case 'submit-product':{const r=await act('PRODUCT_SAVE',{id:f.dataset.id||undefined,name:v.name,type:v.type,description:v.description||undefined,pricePerKg:+v.pricePerKg,minOrder:+v.minOrder,avgWeightKg:+v.avgWeightKg,stockSource:v.stockSource,inventoryId:v.stockSource==='INVENTORY'?v.inventoryId:undefined,published:v.published==='true'});
     if(r){closeModal();toast('Produk disimpan.');render();}break;}
