@@ -15,7 +15,7 @@ import { pool } from './db.js';
 
 export const RUTE_HQ = '/api/v1/integrasi/ringkasan';
 /* Kunci publik server HQ (Ed25519, SPKI base64). Dikosongkan = alamat ini mati. */
-const KUNCI_PUBLIK_HQ = '';
+const KUNCI_PUBLIK_HQ = 'MCowBQYDK2VwAyEAMYuxkZfalwCdsUMksnufoTFqueDLtIHJumyCI2CTV04=';
 const TOLERANSI = 5 * 60_000;
 
 /** 503 = belum dipasang, 401 = tanda tangan salah atau kedaluwarsa, null = boleh. */
