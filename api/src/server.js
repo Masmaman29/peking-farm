@@ -17,6 +17,7 @@ import { runAction, publicOrder, ActionError } from './actions.js';
 import { mulaiPengirimWA, waAktif } from './notify-wa.js';
 import { seedIfEmpty } from './seed.js';
 import { migrate } from './migrate.js';
+import { pasangRingkasanHq, RUTE_HQ } from './ringkasan-hq.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = Fastify({ logger: { level: process.env.LOG_LEVEL || 'info' }, trustProxy: true, bodyLimit: 15 * 1024 * 1024 });
@@ -140,6 +141,8 @@ app.decorateRequest('user', null);
 app.addHook('preHandler', async (req, reply) => {
   if (!req.url.startsWith('/api/')) return;
   if (req.url.startsWith('/api/v1/public') || req.url.startsWith('/api/v1/auth/login') || req.url.startsWith('/api/v1/health')) return;
+  // Ringkasan untuk HQ memeriksa tanda tangan server HQ, bukan sesi login.
+  if (req.routeOptions?.url === RUTE_HQ) return;
   req.user = await currentUser(req);
   if (!req.user) return reply.code(401).send({ code: 'UNAUTHENTICATED', message: 'Silakan login.' });
   reply.setCookie('pf_session', req.cookies.pf_session, COOKIE());
@@ -182,6 +185,9 @@ app.post('/api/v1/auth/logout', async (req, reply) => {
   return { ok: true };
 });
 app.get('/api/v1/auth/me', async req => req.user);
+
+/* ---------- ringkasan baca-saja untuk HQ ---------- */
+pasangRingkasanHq(app);
 
 /* ---------- data ---------- */
 app.get('/api/v1/bootstrap', async req => ({ ...(await buildBootstrap(req.user, req.query?.batch)), versi: VERSI, versiDipasang: VERSI_WAKTU }));
