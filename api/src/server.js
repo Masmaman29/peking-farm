@@ -141,7 +141,7 @@ app.decorateRequest('user', null);
 app.addHook('preHandler', async (req, reply) => {
   if (!req.url.startsWith('/api/')) return;
   if (req.url.startsWith('/api/v1/public') || req.url.startsWith('/api/v1/auth/login') || req.url.startsWith('/api/v1/health')) return;
-  // Ringkasan untuk HQ memakai tokennya sendiri, bukan sesi login.
+  // Ringkasan untuk HQ memeriksa tanda tangan server HQ, bukan sesi login.
   if (req.routeOptions?.url === RUTE_HQ) return;
   req.user = await currentUser(req);
   if (!req.user) return reply.code(401).send({ code: 'UNAUTHENTICATED', message: 'Silakan login.' });

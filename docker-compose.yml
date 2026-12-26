@@ -39,8 +39,6 @@ services:
       WA_TOKEN: ${PF_WA_TOKEN:-}
       WA_URL: ${PF_WA_URL:-}
       WA_SESSION: ${PF_WA_SESSION:-default}
-      # Token baca-saja untuk dasbor HQ. Kosong = alamat ringkasan mati.
-      HQ_READ_TOKEN: ${PF_HQ_READ_TOKEN:-}
       TZ: Asia/Jakarta
       NODE_ENV: production
     volumes:

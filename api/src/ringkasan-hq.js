@@ -1,9 +1,11 @@
 /* Ringkasan baca-saja untuk dasbor kantor pusat (HQ AR-GRUP).
 
-   Satu alamat, GET saja, dengan token khusus di header X-HQ-Token. Token dibaca
-   dari env HQ_READ_TOKEN; selama env itu kosong alamat ini mati (503).
-   Tokennya hanya membuka ringkasan ini, bukan sesi login, dan semua query
-   berjalan di transaksi READ ONLY.
+   Satu alamat, GET saja, tanpa kata sandi atau token bersama. Server HQ
+   menandatangani tiap permintaan dengan kunci privat yang hanya ada di sana;
+   di sini cukup kunci publiknya untuk memeriksa. Kunci publik bukan rahasia:
+   tidak bisa dipakai membuat tanda tangan. Tanda tangan berlaku beberapa menit,
+   hanya untuk AR-FARM, dan hanya membuka ringkasan ini (bukan sesi login).
+   Semua query berjalan di transaksi READ ONLY.
 
    Yang dikirim hanya angka jumlah. Tidak ada nama pelanggan, vendor, atau
    karyawan. Rumusnya memakai view dan syarat yang sama dengan bootstrap.js,
@@ -12,13 +14,17 @@ import crypto from 'node:crypto';
 import { pool } from './db.js';
 
 export const RUTE_HQ = '/api/v1/integrasi/ringkasan';
-const TOKEN_MIN = 32;
+/* Kunci publik server HQ (Ed25519, SPKI base64). Dikosongkan = alamat ini mati. */
+const KUNCI_PUBLIK_HQ = '';
+const TOLERANSI = 5 * 60_000;
 
-const sidik = s => crypto.createHash('sha256').update(String(s)).digest();
-/** 503 = belum dipasang, 401 = token salah, null = boleh. */
-export function periksaToken(diterima, seharusnya) {
-  if (!seharusnya || seharusnya.length < TOKEN_MIN) return 503;
-  return typeof diterima === 'string' && crypto.timingSafeEqual(sidik(diterima), sidik(seharusnya)) ? null : 401;
+/** 503 = belum dipasang, 401 = tanda tangan salah atau kedaluwarsa, null = boleh. */
+export function periksaTanda(headers, kunci = KUNCI_PUBLIK_HQ, sekarang = Date.now()) {
+  if (!kunci) return 503;
+  const waktu = headers['x-hq-waktu'], tanda = headers['x-hq-tanda'];
+  if (typeof waktu !== 'string' || typeof tanda !== 'string' || !/^\d{13}$/.test(waktu) || Math.abs(sekarang - Number(waktu)) > TOLERANSI) return 401;
+  const publik = crypto.createPublicKey({ key: Buffer.from(kunci, 'base64'), format: 'der', type: 'spki' });
+  return crypto.verify(null, Buffer.from(`hq-ringkasan:v1:ar-farm:${waktu}`), publik, Buffer.from(tanda, 'base64url')) ? null : 401;
 }
 
 const HARI = `(now() AT TIME ZONE 'Asia/Jakarta')::date`;
@@ -74,8 +80,8 @@ export async function buatRingkasan(client) {
 
 export function pasangRingkasanHq(app) {
   app.get(RUTE_HQ, { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (req, reply) => {
-    const tolak = periksaToken(req.headers['x-hq-token'], process.env.HQ_READ_TOKEN);
-    if (tolak) return reply.code(tolak).send(tolak === 503 ? { code: 'BELUM_AKTIF', message: 'Ringkasan untuk HQ belum diaktifkan.' } : { code: 'UNAUTHENTICATED', message: 'Token tidak valid.' });
+    const tolak = periksaTanda(req.headers);
+    if (tolak) return reply.code(tolak).send(tolak === 503 ? { code: 'BELUM_AKTIF', message: 'Ringkasan untuk HQ belum diaktifkan.' } : { code: 'UNAUTHENTICATED', message: 'Tanda tangan tidak valid.' });
     const client = await pool.connect();
     try {
       await client.query('BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY');
