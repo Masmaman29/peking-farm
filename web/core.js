@@ -217,6 +217,20 @@ const calc = {
   /* Cakupan catatan pakan: berapa hari dari umur batch yang benar-benar
      punya catatan. FCR menahan diri di bawah 80% — lihat catatan panjang di
      bootstrap.js. FCR yang salah lebih berbahaya daripada FCR yang kosong. */
+  /* Perbandingan bahan yang dicampur SAAT PEMBERIAN (nasi) terhadap bahan
+     kering, dibaca dari resep aktif. Dipakai menerjemahkan jatah — yang
+     dinyatakan dalam campuran KERING — menjadi total campuran yang
+     benar-benar masuk ke bebek. Keputusan Abdur 26 Des 2026: layar harus
+     memakai satu satuan, yaitu total campuran. */
+  rasioBasah(){const r=DB.resep||[];
+   const kering=r.filter(x=>x.dicampurAwal).reduce((a,x)=>a+(+x.bagian||0),0);
+   const basah=r.filter(x=>!x.dicampurAwal).reduce((a,x)=>a+(+x.bagian||0),0);
+   return kering>0?basah/kering:0;},
+  /* Starter pakan pabrik jadi, tidak dicampur apa pun, jadi totalnya sama
+     dengan yang ditimbang. Umur 12 hari ke bawah dianggap starter. */
+  pakaiResep(umur){return !(umur!=null&&umur<=12);},
+  totalDari(keringKg,umur){if(keringKg==null)return null;
+   return keringKg*(1+(calc.pakaiResep(umur)?calc.rasioBasah():0));},
   fcrCakupan(){const u=calc.day();if(!u)return 0;const ada=calc.feedHariAda().filter(Boolean).length;return ada/u;},
   fcrCukupData(){return calc.fcrCakupan()>=0.8;},
   fcr(){const w0=calc.bobotDod();if(w0==null)return null;if(!calc.fcrCukupData())return null;const feed=calc.feedTotal();const w=calc.avgWeight();if(w==null||calc.day()<7)return null;const bio=calc.population()*w-DB.cycle.dodQty*w0;if(bio<=0)return null;return{fcr:feed/bio,feed,bio};},
