@@ -150,7 +150,7 @@ document.addEventListener('click',e=>{
    state.cycPop=false;render();}
  const el=e.target.closest('[data-act]');if(!el)return;const a=el.dataset.act;const d=el.dataset;
  if(a==='modal-close-bg'||a==='ai-close-bg'){if(e.target===el){if(a==='ai-close-bg')state.aiOpen=false;else state.modal=null;renderLayer();}return;}
- if(['search-input','audit-q','audit-user','audit-action','repbarn','repday','order-product','site-product','order-calc','site-calc','calc-avg','photo','order-customer','cycle-calc','prod-src','harvest-calc','harvest-cust','move-calc','exp-sasaran'].includes(a))return;
+ if(['hp-semua','search-input','audit-q','audit-user','audit-action','repbarn','repday','order-product','site-product','order-calc','site-calc','calc-avg','photo','order-customer','cycle-calc','prod-src','harvest-calc','harvest-cust','move-calc','exp-sasaran'].includes(a))return;
  switch(a){
   case 'go':go(d.page);break;
   case 'side-open':state.sideOpen=true;render();break;
@@ -269,6 +269,7 @@ document.addEventListener('change',e=>{const el=e.target.closest('[data-act]');i
  if(a==='harvest-cust'){const box=document.getElementById('pn-new');if(box)box.hidden=el.value!=='NEW';}
 });
 document.addEventListener('input',e=>{const el=e.target;const a=el.dataset.act;
+ if(a==='hp-semua'){document.querySelectorAll('#hp-form [data-hp]').forEach(i=>{i.value=el.value;});return;}
  /* Angka kg pada form Campur Pakan diketik -> tabel kebutuhan dan harganya
     dihitung ulang. renderLayer() saja, supaya halaman di belakang modal tidak
     ikut dibangun ulang; fokus dan posisi kursor dikembalikan karena isi modal
@@ -401,6 +402,9 @@ document.addEventListener('submit',async e=>{e.preventDefault();const f=e.target
    const r=await act('CONFIG_SAVE',{fotoWajibPakan:on('fotoWajibPakan'),fotoWajibKematian:on('fotoWajibKematian'),fotoWajibTimbang:on('fotoWajibTimbang')});
    if(r){toast('Kebijakan foto bukti disimpan.');render();}break;}
   case 'submit-pakem':{const j=bacaJatah(v);if(!j){toast('Isi kelima jatah gramnya.','err');return;}const r=await act('CONFIG_SAVE',{pakemPakan:j});if(r){toast('Pakem jatah pakan disimpan. Kebutuhan tiap kandang dihitung ulang.');render();}break;}
+  case 'submit-harga-patokan':{const batches=[...f.querySelectorAll('[data-hp]')].map(i=>({code:i.dataset.hp,harga:i.value.trim()===''?null:+i.value}));
+   const r=await act('HARGA_PATOKAN_PAKAN',{batches});
+   if(r){closeModal();toast(r.berubah?`Harga patokan ${r.berubah} batch disimpan.`:'Tidak ada harga yang berubah.');render();}break;}
   case 'submit-cycle-target':{const bobot=+v.bobot||0,hari=+v.days||0;if(!(bobot>0)||!(hari>0)){toast('Isi target bobot dan hari panen.','err');return;}
    const jt=bacaJatah(v);const lama=DB.cycle.jatah||MASTER.pakemPakan||[];
    const r=await act('CYCLE_TARGET',{code:DB.cycle.code,targetDays:hari,targetBobotMin:bobot,bobotDodKg:(+v.dodGram||0)/1000,...(jt&&jt.some((x,i)=>x!==lama[i])?{jatah:jt}:{})});

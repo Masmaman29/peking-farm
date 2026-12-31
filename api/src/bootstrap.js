@@ -88,7 +88,8 @@ export async function buildBootstrap(user, batchCode) {
     rows('SELECT dedupe_key,status,verified_by,verify_note FROM anomaly'),
     /* Ringkasan harian SEMUA kandang yang berisi ternak — pakan & kematian. */
     rows(`
-    SELECT v.code, v.barn_code, v.barn_name, v.population, v.umur_hari, c.feed_plan, c.dod_weight_kg,
+    SELECT v.code, v.barn_code, v.barn_name, v.population, v.umur_hari, c.feed_plan, c.dod_weight_kg, c.harga_patokan_pakan,
+      (SELECT json_object_agg(d.tgl, d.kg) FROM (SELECT to_char(${TGL},'YYYY-MM-DD') tgl, -SUM(t.qty_kg) kg FROM feed_transaction t WHERE ${PAKAI} AND ${TGL} > ${HARI} - 7 GROUP BY 1) d) AS pakan_7,
       COALESCE((SELECT -SUM(t.qty_kg) FROM feed_transaction t WHERE ${PAKAI} AND ${TGL} = ${HARI} AND t.sesi='PAGI'),0) AS pakan_pagi,
       COALESCE((SELECT -SUM(t.qty_kg) FROM feed_transaction t WHERE ${PAKAI} AND ${TGL} = ${HARI} AND COALESCE(t.sesi,'SORE')='SORE'),0) AS pakan_sore,
       COALESCE((SELECT -SUM(t.qty_kg) FROM feed_transaction t WHERE ${PAKAI}),0) AS pakan_total,
@@ -489,6 +490,8 @@ export async function buildBootstrap(user, batchCode) {
       pakanHariIni: +h.pakan_hari_ini, pakanKemarin: +h.pakan_kemarin, pakanRata3: h.hari_tercatat ? +h.pakan_3hari / h.hari_tercatat : null,
       mati: h.mati, matiHariIni: h.mati_hari_ini,
       pakanPagi: +h.pakan_pagi, pakanSore: +h.pakan_sore, pakanTotal: +h.pakan_total,
+      pakan7: Object.fromEntries(Object.entries(h.pakan_7 || {}).map(([k, x]) => [k, +x])),
+      hargaPatokan: fin && h.harga_patokan_pakan != null ? +h.harga_patokan_pakan : null,
       // Jatah kandang ini: gram sesuai umurnya x bebek hidup di kandang ini, dibagi dua (pagi & sore).
       ...(() => { const g = jatahUmur(h.feed_plan, h.umur_hari); const kg = g != null ? g * h.population / 1000 : null; return { jatahGram: g, jatahKg: kg, jatahSesiKg: kg != null ? kg / 2 : null, jatahKhusus: !!h.feed_plan }; })(),
       bobot: h.bobot_akhir == null ? null : +h.bobot_akhir, hariSejakTimbang: h.hari_sejak_timbang == null ? null : +h.hari_sejak_timbang,

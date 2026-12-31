@@ -1075,6 +1075,25 @@ export const ACTIONS = {
   },
 
   /* Ubah target batch yang sedang berjalan. Jumlah/harga/tanggal DOD tetap terkunci. */
+  /* Harga patokan pakan per batch (migrasi 038). Beberapa batch sekaligus,
+     karena Abdur biasanya memakai satu angka untuk semua yang sedang jalan. */
+  async HARGA_PATOKAN_PAKAN(c, p, user) {
+    need(user, ['OWNER', 'ADMIN']);
+    const v = z.object({ batches: z.array(z.object({ code: z.string().min(1),
+      harga: z.number().positive('Harga harus lebih dari 0.').max(1000000, 'Harga per kg terlalu besar. Periksa lagi angkanya.').nullable() })).min(1).max(100) }).parse(p);
+    let berubah = 0;
+    for (const b of v.batches) {
+      const cy = (await c.query(`SELECT id, code, harga_patokan_pakan FROM cycle WHERE code=$1 AND status='ACTIVE' FOR UPDATE`, [b.code])).rows[0];
+      if (!cy) throw new ActionError(`Batch ${b.code} tidak ditemukan atau sudah ditutup.`);
+      const lama = cy.harga_patokan_pakan == null ? null : +cy.harga_patokan_pakan;
+      if (lama === b.harga) continue;
+      await c.query('UPDATE cycle SET harga_patokan_pakan=$1, updated_by=$2, updated_at=now() WHERE id=$3', [b.harga, user.id, cy.id]);
+      const t = x => x == null ? 'kosong' : `Rp ${x.toLocaleString('id-ID')}`;
+      await audit(c, user.id, 'UPDATE', 'cycle', `Harga patokan pakan batch ${cy.code} diubah — ${t(lama)} → ${t(b.harga)} per kg`, cy.id);
+      berubah++;
+    }
+    return { berubah };
+  },
   async CYCLE_TARGET(c, p, user) {
     need(user, ['OWNER', 'MANAGER']);
     const v = z.object({ code: z.string().min(1), targetDays: z.number().int().positive().max(200), targetBobotMin: z.number().positive().max(20), bobotDodKg: z.number().nonnegative().max(5).optional(),
