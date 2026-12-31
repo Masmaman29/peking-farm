@@ -19,6 +19,7 @@ import { seedIfEmpty } from './seed.js';
 import { migrate } from './migrate.js';
 import { pasangRingkasanHq, RUTE_HQ } from './ringkasan-hq.js';
 import { pasangPapan, RUTE_PAPAN } from './papan.js';
+import { pasangJatah, RUTE_JATAH } from './jatah.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = Fastify({ logger: { level: process.env.LOG_LEVEL || 'info' }, trustProxy: true, bodyLimit: 15 * 1024 * 1024 });
@@ -144,8 +145,8 @@ app.addHook('preHandler', async (req, reply) => {
   if (req.url.startsWith('/api/v1/public') || req.url.startsWith('/api/v1/auth/login') || req.url.startsWith('/api/v1/health')) return;
   // Ringkasan untuk HQ memeriksa tanda tangan server HQ, bukan sesi login.
   if (req.routeOptions?.url === RUTE_HQ) return;
-  // Laporan papan dari Telegram memeriksa kuncinya sendiri.
-  if (req.routeOptions?.url === RUTE_PAPAN) return;
+  // Laporan papan dan jatah pakan untuk Telegram memeriksa kuncinya sendiri.
+  if ([RUTE_PAPAN, RUTE_JATAH].includes(req.routeOptions?.url)) return;
   req.user = await currentUser(req);
   if (!req.user) return reply.code(401).send({ code: 'UNAUTHENTICATED', message: 'Silakan login.' });
   reply.setCookie('pf_session', req.cookies.pf_session, COOKIE());
@@ -194,6 +195,7 @@ pasangRingkasanHq(app);
 
 /* ---------- laporan papan kandang dari Telegram ---------- */
 pasangPapan(app);
+pasangJatah(app);
 
 /* ---------- data ---------- */
 app.get('/api/v1/bootstrap', async req => ({ ...(await buildBootstrap(req.user, req.query?.batch)), versi: VERSI, versiDipasang: VERSI_WAKTU }));
