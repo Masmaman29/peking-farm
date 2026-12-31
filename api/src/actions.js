@@ -84,7 +84,10 @@ async function saveAttachment(c, file, entity_type, entity_id, kind, user) {
   const buf = await file.toBuffer();
   const sha = crypto.createHash('sha256').update(buf).digest('hex');
   await tolakFotoDaurUlang(c, sha);
-  const src = file.source === 'kamera' ? 'kamera' : 'galeri';
+  /* 'papan' = foto papan kandang lewat Telegram (migrasi 037). Telegram menghapus
+     waktu pengambilannya, dan OWNER sudah melihat rekapnya, jadi tidak diperiksa
+     dan tidak memberi pemberitahuan. Hanya papan.js yang bisa memberi nilai ini. */
+  const src = file.source === 'kamera' || file.source === 'papan' ? file.source : 'galeri';
 
   /* FOTO DARI GALERI: waktunya diperiksa (migrasi 028, diminta Abdur 2 Des 2026).
      Anak kandang mencatat di kertas saat kejadian lalu memindahkannya ke
@@ -97,7 +100,7 @@ async function saveAttachment(c, file, entity_type, entity_id, kind, user) {
                               tangkapan layar memang waktunya terhapus, jadi
                               tidak dilarang, hanya tidak disamakan. */
   let diambil = null;
-  if (src !== 'kamera') {
+  if (src === 'galeri') {
     diambil = waktuFoto(buf);
     if (diambil) {
       const kini = hariIniDiFarm();
@@ -118,6 +121,7 @@ async function saveAttachment(c, file, entity_type, entity_id, kind, user) {
     [entity_type, entity_id, kind, url, sha, file.mimetype, buf.length, user.id, src,
      diambil ? diambil.iso : null]);
   const ket = src === 'kamera' ? 'kamera langsung'
+            : src === 'papan' ? 'grup Telegram (foto papan)'
             : diambil ? `galeri, diambil ${diambil.teks} ${String(diambil.jam).padStart(2,'0')}:${String(diambil.menit).padStart(2,'0')}`
             : 'galeri, waktu pengambilan tidak tercatat di berkasnya';
   await audit(c, user.id, 'UPLOAD', 'attachment', `Upload ${kind} ${name} dari ${ket} (sha256 ${sha.slice(0, 12)}…)`, entity_id);
@@ -126,7 +130,7 @@ async function saveAttachment(c, file, entity_type, entity_id, kind, user) {
      setiap foto galeri memberi tahu Manager; sekarang galeri jadi jalur biasa,
      jadi pemberitahuan untuk semuanya hanya akan jadi bising dan diabaikan —
      dan pemberitahuan yang diabaikan sama saja tidak ada. */
-  if (src !== 'kamera' && !diambil) {
+  if (src === 'galeri' && !diambil) {
     await notify(c, ['OWNER', 'MANAGER'], 'foto_tanpa_waktu', `Bukti ${kind} tanpa waktu pengambilan`,
       `${user.name} melampirkan foto dari galeri yang berkasnya tidak menyimpan waktu pengambilan. Biasanya karena lewat WhatsApp atau tangkapan layar.`, '/audit');
   }
@@ -1710,4 +1714,8 @@ export async function runAction(type, payload, user, file, req) {
   if (!fn) throw new ActionError('Aksi tidak dikenal: ' + type, 404);
   return tx(user, c => fn(c, payload, user, file, req));
 }
-export { ActionError };
+/** Menjalankan satu aksi di dalam transaksi yang sudah terbuka (dipakai papan.js). */
+export async function jalankanDalam(c, type, payload, user) {
+  return ACTIONS[type](c, payload, user, null, null);
+}
+export { ActionError, saveAttachment };

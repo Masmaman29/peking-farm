@@ -18,6 +18,7 @@ import { mulaiPengirimWA, waAktif } from './notify-wa.js';
 import { seedIfEmpty } from './seed.js';
 import { migrate } from './migrate.js';
 import { pasangRingkasanHq, RUTE_HQ } from './ringkasan-hq.js';
+import { pasangPapan, RUTE_PAPAN } from './papan.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = Fastify({ logger: { level: process.env.LOG_LEVEL || 'info' }, trustProxy: true, bodyLimit: 15 * 1024 * 1024 });
@@ -143,6 +144,8 @@ app.addHook('preHandler', async (req, reply) => {
   if (req.url.startsWith('/api/v1/public') || req.url.startsWith('/api/v1/auth/login') || req.url.startsWith('/api/v1/health')) return;
   // Ringkasan untuk HQ memeriksa tanda tangan server HQ, bukan sesi login.
   if (req.routeOptions?.url === RUTE_HQ) return;
+  // Laporan papan dari Telegram memeriksa kuncinya sendiri.
+  if (req.routeOptions?.url === RUTE_PAPAN) return;
   req.user = await currentUser(req);
   if (!req.user) return reply.code(401).send({ code: 'UNAUTHENTICATED', message: 'Silakan login.' });
   reply.setCookie('pf_session', req.cookies.pf_session, COOKIE());
@@ -189,6 +192,9 @@ app.get('/api/v1/auth/me', async req => req.user);
 /* ---------- ringkasan baca-saja untuk HQ ---------- */
 pasangRingkasanHq(app);
 
+/* ---------- laporan papan kandang dari Telegram ---------- */
+pasangPapan(app);
+
 /* ---------- data ---------- */
 app.get('/api/v1/bootstrap', async req => ({ ...(await buildBootstrap(req.user, req.query?.batch)), versi: VERSI, versiDipasang: VERSI_WAKTU }));
 // Notifikasi juga membawa nominal di dalam kalimat (body). Untuk peran
@@ -215,7 +221,7 @@ app.post('/api/v1/actions/:type', { config: { rateLimit: { max: 120, timeWindow:
       else if (part.fieldname === 'foto_source') fotoSource = part.value;
       else payload[part.fieldname] = part.value;
     }
-    if (file) file.source = fotoSource;
+    if (file) file.source = fotoSource === 'kamera' ? 'kamera' : 'galeri';
   } else payload = req.body || {};
   const result = await runAction(req.params.type, payload, req.user, file, req);
   return { ok: true, result };
