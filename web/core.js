@@ -877,7 +877,7 @@ const calc = {
     if(!f||!tf)lewat.push('FCR');else items.push(['FCR',Math.max(0,Math.min(100,100-(f.fcr-tf)*100))]);
     const tm=+MASTER.targetMortalitasPct||0;
     if(calc.bawaan('targetMortalitasPct')||!tm)lewat.push('Mortalitas');else items.push(['Mortalitas',Math.max(0,100-calc.mortPct()/tm*30)]);
-    const kond=DB.barnCond.filter(c=>dayOf(c.date)===calc.day());
+    const kond=DB.barnCond.filter(c=>dayOf(c.date)===calc.day()&&c.litter);
     if(!kond.length)lewat.push('Kondisi Kandang');else items.push(['Kondisi Kandang',kond.every(c=>c.litter==='Kering')?95:90]);
     const avg7=calc.feedAvg7();const fd=avg7?calc.feedToday()/avg7:null;
     if(fd==null||!isFinite(fd))lewat.push('Konsumsi Pakan');else items.push(['Konsumsi Pakan',Math.max(0,100-Math.abs(fd-1)*40)]);
